@@ -1,0 +1,10 @@
+{
+  "airport": {
+    "filename": "Vibraphone.sustain.mf.C4B4.aif",
+    "description": "University of Iowa EMS：真实颤音琴录音、逐音校调与大厅卷积"
+  },
+  "minimal": {
+    "filename": "Marimba.yarn.mf.C4B4.aif",
+    "description": "University of Iowa EMS：真实马林巴纱槌录音、逐音校调与短室内卷积"
+  }
+}

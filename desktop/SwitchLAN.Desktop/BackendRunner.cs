@@ -34,9 +34,7 @@ internal sealed class BackendRunner
         AppRoot = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
         WebRoot = Path.Combine(AppRoot, "web");
         BackendRoot = Path.Combine(AppRoot, "backend");
-        DataRoot = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "SwitchLAN Studio");
+        DataRoot = ResolveWritableDataRoot(AppRoot);
         DiagnosticsDirectory = Path.Combine(DataRoot, "diagnostics");
         DiagnosticsJsonPath = Path.Combine(DiagnosticsDirectory, "SwitchLAN-Diagnostics.json");
         DiagnosticsMarkdownPath = Path.Combine(DiagnosticsDirectory, "SwitchLAN-Diagnostics.md");
@@ -47,6 +45,27 @@ internal sealed class BackendRunner
         ManagedRegistryPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             "SwitchLAN Studio", "managed.json");
+    }
+
+    private static string ResolveWritableDataRoot(string appRoot)
+    {
+        var localAppData = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "SwitchLAN Studio");
+        if (Program.IsDirectoryWritable(localAppData))
+            return localAppData;
+
+        var localLow = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            "AppData", "LocalLow", "SwitchLAN Studio");
+        if (Program.IsDirectoryWritable(localLow))
+            return localLow;
+
+        var portableData = Path.Combine(appRoot, "data");
+        if (Program.IsDirectoryWritable(portableData))
+            return portableData;
+
+        return localAppData;
     }
 
     public async Task<PowerShellResult> RunDiagnosticsAsync(CancellationToken cancellationToken = default)
@@ -113,7 +132,7 @@ internal sealed class BackendRunner
         var helperPath = Path.Combine(BackendRoot, "Stage2", "Invoke-SwitchLANManage.ps1");
         if (!File.Exists(helperPath))
         {
-            throw new FileNotFoundException("Admin helper not found.", helperPath);
+            throw new FileNotFoundException("找不到管理 helper。", helperPath);
         }
 
         var requestDirectory = Path.Combine(DataRoot, "requests");
@@ -123,7 +142,7 @@ internal sealed class BackendRunner
         var resultPath = Path.Combine(requestDirectory, "result-" + id + ".json");
 
         request["callerSid"] = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value
-            ?? throw new InvalidOperationException("Unable to determine current Windows identity.");
+            ?? throw new InvalidOperationException("无法确定当前 Windows 身份。");
 
         File.WriteAllText(
             requestPath,
@@ -145,7 +164,7 @@ internal sealed class BackendRunner
             };
 
             using var process = Process.Start(startInfo)
-                ?? throw new InvalidOperationException("Unable to start privilege escalation management process.");
+                ?? throw new InvalidOperationException("无法启动提权管理进程。");
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromMinutes(3));
@@ -156,13 +175,13 @@ internal sealed class BackendRunner
             catch (OperationCanceledException)
             {
                 try { process.Kill(entireProcessTree: true); } catch { /* elevated or already exited */ }
-                return new AdminResult(false, "The management operation timed out or was canceled.", null);
+                return new AdminResult(false, "管理操作超时或被取消。", null);
             }
 
             if (!File.Exists(resultPath))
             {
                 return new AdminResult(false,
-                    "The privilege escalation command did not return a result. Please check whether UAC uses another administrator account; if so, please log in to Windows with an administrator account before starting the program. Exit code:" + process.ExitCode, null);
+                    "提权命令未返回结果。请检查 UAC 是否使用了其他管理员账户；若是，请先用管理员账户登录 Windows 再启动程序。退出码：" + process.ExitCode, null);
             }
 
             var json = ReadUtf8(resultPath);
@@ -172,8 +191,8 @@ internal sealed class BackendRunner
                      okElement.ValueKind == JsonValueKind.True;
             var message = root.TryGetProperty("message", out var messageElement) &&
                           messageElement.ValueKind == JsonValueKind.String
-                ? messageElement.GetString() ?? "Management operation failed."
-                : "Management operation failed.";
+                ? messageElement.GetString() ?? "管理操作失败。"
+                : "管理操作失败。";
             JsonElement? data = null;
             if (root.TryGetProperty("data", out var dataElement) &&
                 dataElement.ValueKind != JsonValueKind.Null)
@@ -202,7 +221,7 @@ internal sealed class BackendRunner
         var scriptPath = Path.Combine(BackendRoot, scriptFileName);
         if (!File.Exists(scriptPath))
         {
-            throw new FileNotFoundException("Backend script not found.", scriptPath);
+            throw new FileNotFoundException("找不到后端脚本。", scriptPath);
         }
 
         var powershell = FindWindowsPowerShell();
@@ -232,7 +251,7 @@ internal sealed class BackendRunner
         using var process = new Process { StartInfo = startInfo };
         if (!process.Start())
         {
-            throw new InvalidOperationException("Unable to start Windows PowerShell.");
+            throw new InvalidOperationException("无法启动 Windows PowerShell。");
         }
 
         var stdoutTask = process.StandardOutput.ReadToEndAsync();
@@ -248,7 +267,7 @@ internal sealed class BackendRunner
         {
             try { process.Kill(entireProcessTree: true); } catch { /* already exited */ }
             try { await process.WaitForExitAsync(CancellationToken.None); } catch { /* ignore */ }
-            return new PowerShellResult(-1, await stdoutTask, "Execution timed out or was canceled.");
+            return new PowerShellResult(-1, await stdoutTask, "执行超时或被取消。");
         }
 
         return new PowerShellResult(process.ExitCode, await stdoutTask, await stderrTask);

@@ -16,11 +16,11 @@ function Read-Optional {
     param([string]$Label, [scriptblock]$Block)
     try { return @(& $Block) }
     catch {
-        $warnings.Add(($Label + ' Unable to read; possibly insufficient permissions, non-existent function or module not loaded.'))
+        $warnings.Add(($Label + ' 无法读取；可能是权限不足、功能不存在或模块未加载。'))
         return @()
     }
 }
-$adapters = Read-Optional 'Active network adapter' {
+$adapters = Read-Optional '活动网卡' {
     Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | ForEach-Object {
         $a = $_
         $ips = @(Get-NetIPAddress -InterfaceIndex $a.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
@@ -39,7 +39,7 @@ $adapters = Read-Optional 'Active network adapter' {
         }
     }
 }
-$shares = Read-Optional 'SMB sharing' {
+$shares = Read-Optional 'SMB 共享' {
     Get-SmbShare | ForEach-Object {
         $share = $_
         $accessReadable = $true
@@ -54,7 +54,7 @@ $shares = Read-Optional 'SMB sharing' {
             })
         } catch {
             $accessReadable = $false
-            $warnings.Add(('The shared license cannot be read:' + [string]$share.Name))
+            $warnings.Add(('共享授权无法读取：' + [string]$share.Name))
         }
         $ntfsReadable=$false
         $ntfs=$null
@@ -78,7 +78,7 @@ $shares = Read-Optional 'SMB sharing' {
                 }
                 $ntfsReadable=$true
             } catch {
-                $warnings.Add(('NTFS permissions cannot be read:'+[string]$share.Name))
+                $warnings.Add(('NTFS 权限无法读取：'+[string]$share.Name))
             }
         }
         @{
@@ -105,9 +105,9 @@ try {
                     [void]$groupMap[$sid].Add([string]$g.Name)
                 }
             }
-        } catch { $warnings.Add(('Group members cannot read:'+[string]$g.Name)) }
+        } catch { $warnings.Add(('组成员无法读取：'+[string]$g.Name)) }
     }
-} catch { $warnings.Add('Failed to read the local group and the group information it belongs to is incomplete.') }
+} catch { $warnings.Add('本地组读取失败，所属组信息不完整。') }
 $adminSids=@{}
 $adminMembershipKnown=$true
 try {
@@ -120,9 +120,9 @@ try {
     }
 } catch {
     $adminMembershipKnown=$false
-    $warnings.Add('The membership of the administrator group cannot be confirmed, and all modifications on the interface still need to be re-verified by the backend.')
+    $warnings.Add('管理员组成员身份无法确认，界面上所有修改仍需后端重新验证。')
 }
-$users = Read-Optional 'Local users' {
+$users = Read-Optional '本地用户' {
     Get-LocalUser | ForEach-Object {
         $userSid=if ($_.SID) { [string]$_.SID.Value } else { '' }
         # PowerShell 5.1 can unwrap a conditional expression into $null (zero
@@ -143,7 +143,7 @@ $users = Read-Optional 'Local users' {
         }
     }
 }
-$firewallProfiles = Read-Optional 'Firewall configuration' {
+$firewallProfiles = Read-Optional '防火墙配置' {
     Get-NetFirewallProfile | ForEach-Object {
         @{
             name=[string]$_.Name
@@ -152,7 +152,7 @@ $firewallProfiles = Read-Optional 'Firewall configuration' {
         }
     }
 }
-$sessions = Read-Optional 'SMB session' {
+$sessions = Read-Optional 'SMB 会话' {
     Get-SmbSession | ForEach-Object {
         @{
             client=[string]$_.ClientComputerName
@@ -161,6 +161,12 @@ $sessions = Read-Optional 'SMB session' {
         }
     }
 }
+# Resolve the well-known group independently of the Windows display language.
+$everyoneAccount = ''
+try {
+    $everyoneSid = [System.Security.Principal.SecurityIdentifier]::new('S-1-1-0')
+    $everyoneAccount = $everyoneSid.Translate([System.Security.Principal.NTAccount]).Value
+} catch { }
 $payload = @{
     schemaVersion = 1
     kind = 'switchlan-readonly-snapshot'
@@ -175,6 +181,7 @@ $payload = @{
     summary = @{
         userCount = @($users).Count
         shareCount = @($shares).Count
+        everyoneAccount = [string]$everyoneAccount
         sessionCount = @($sessions).Count
         firewallEnabled = $(if(@($firewallProfiles).Count -eq 0){ $null }else{(@($firewallProfiles|Where-Object { -not $_.enabled }).Count -eq 0)})
     }
@@ -183,8 +190,8 @@ $payload = @{
 $json = ConvertTo-Json -InputObject $payload -Depth 10
 $fullPath = [System.IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath))
 $directory = Split-Path -Parent $fullPath
-if(-not (Test-Path -LiteralPath $directory)){throw ('Destination folder does not exist:' + $directory)}
+if(-not (Test-Path -LiteralPath $directory)){throw ('目标文件夹不存在：' + $directory)}
 [System.IO.File]::WriteAllText($fullPath, $json, (New-Object System.Text.UTF8Encoding($true)))
-Write-Host 'SwitchLAN read-only snapshot exported:' $fullPath -ForegroundColor Green
-Write-Host 'Privacy Tip: The snapshot includes computer name, account name/SID, MAC, share name and file path, please share with caution.'
-if($warnings.Count -gt 0){ Write-Warning ('Some items were not obtained:' + ($warnings -join '；')) }
+Write-Host 'SwitchLAN 只读快照已导出：' $fullPath -ForegroundColor Green
+Write-Host '隐私提示：快照包括计算机名、账户名称/SID、MAC、共享名称和文件路径，请谨慎分享。'
+if($warnings.Count -gt 0){ Write-Warning ('部分项目未获取：' + ($warnings -join '；')) }

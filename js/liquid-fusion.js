@@ -99,14 +99,15 @@
   document.addEventListener('pointerleave',()=>{if(activeCard){activeCard.classList.remove('game-tilt');activeCard=null;}},true);
   // Cursor-following reflection; throttled by animation frames and never impacts clicks.
   let scheduled=false,point=null;
+  const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
   document.addEventListener('pointermove',e=>{
-    if(document.body.dataset.glass==='off')return;
+    if(document.body.dataset.glass==='off'||reducedMotion.matches)return;
     point={x:e.clientX,y:e.clientY};
     if(scheduled)return;
     scheduled=true;
     requestAnimationFrame(()=>{
       scheduled=false;
-      if(!point)return;
+      if(!point||document.body.dataset.glass==='off'||reducedMotion.matches)return;
       const els=document.querySelectorAll('.core-shell .nav-link,.core-shell .btn.primary');
       els.forEach(el=>{
         const r=el.getBoundingClientRect();

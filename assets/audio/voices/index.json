@@ -1,0 +1,78 @@
+{
+  "files": [
+    "startup",
+    "scan-done",
+    "device-join",
+    "stranger-alert",
+    "wol-sent",
+    "game-found",
+    "radar-spike"
+  ],
+  "poolFiles": [
+    "pool-ready",
+    "pool-peer-join",
+    "pool-file-in",
+    "pool-wiped"
+  ],
+  "voices": [
+    "zh-CN-XiaoxiaoNeural",
+    "en-GB-SoniaNeural"
+  ],
+  "timings": {
+    "startup": {
+      "zhEnd": 5.634,
+      "enStart": 6.074,
+      "duration": 10.429
+    },
+    "scan-done": {
+      "zhEnd": 3.958,
+      "enStart": 4.398,
+      "duration": 9.211
+    },
+    "device-join": {
+      "zhEnd": 3.555,
+      "enStart": 3.995,
+      "duration": 8.553
+    },
+    "stranger-alert": {
+      "zhEnd": 3.859,
+      "enStart": 4.299,
+      "duration": 9.101
+    },
+    "wol-sent": {
+      "zhEnd": 3.733,
+      "enStart": 4.173,
+      "duration": 9.317
+    },
+    "game-found": {
+      "zhEnd": 3.861,
+      "enStart": 4.301,
+      "duration": 8.221
+    },
+    "radar-spike": {
+      "zhEnd": 3.653,
+      "enStart": 4.093,
+      "duration": 9.226
+    },
+    "pool-ready": {
+      "zhEnd": 5.074,
+      "enStart": 5.514,
+      "duration": 9.819
+    },
+    "pool-peer-join": {
+      "zhEnd": 5.009,
+      "enStart": 5.449,
+      "duration": 10.46
+    },
+    "pool-file-in": {
+      "zhEnd": 4.817,
+      "enStart": 5.257,
+      "duration": 9.351
+    },
+    "pool-wiped": {
+      "zhEnd": 4.955,
+      "enStart": 5.395,
+      "duration": 9.46
+    }
+  }
+}

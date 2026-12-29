@@ -23,21 +23,21 @@ public static class NetworkRadar
         if (!IPAddress.TryParse(value, out var ip) || ip.AddressFamily != AddressFamily.InterNetwork ||
             IPAddress.IsLoopback(ip) || ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.Broadcast) ||
             ip.GetAddressBytes()[0] is >= 224 or 0 || ip.GetAddressBytes()[3] == 255)
-            throw new InvalidOperationException("The monitoring target must be a valid unicast IPv4 address (excluding loopback, multicast and broadcast).");
+            throw new InvalidOperationException("监测目标必须是有效的单播 IPv4 地址（不含回环、多播和广播）。");
         return ip;
     }
 
     public static async Task RunAsync(IReadOnlyList<Target> targets, string localIp, int intervalMs,
         Action<Sample> report, CancellationToken cancel)
     {
-        if (targets.Count > 8) throw new InvalidOperationException("Monitor up to 8 targets simultaneously.");
-        if (intervalMs is < 1000 or > 10000) throw new InvalidOperationException("Monitoring intervals should be 1–10 seconds.");
+        if (targets.Count > 8) throw new InvalidOperationException("最多同时监测 8 个目标。");
+        if (intervalMs is < 1000 or > 10000) throw new InvalidOperationException("监测间隔应为 1–10 秒。");
         var local = IPAddress.Parse(localIp);
-        if (local.AddressFamily != AddressFamily.InterNetwork) throw new InvalidOperationException("Please select a valid IPv4 network adapter.");
+        if (local.AddressFamily != AddressFamily.InterNetwork) throw new InvalidOperationException("请选择有效的 IPv4 网卡。");
         foreach (var t in targets)
         {
             RequireUnicastIPv4(t.ip);
-            if (t.port is < 0 or > 65535) throw new InvalidOperationException("The port must be in 0–65535 (0 means do not detect TCP).");
+            if (t.port is < 0 or > 65535) throw new InvalidOperationException("端口必须在 0–65535（0 表示不检测 TCP）。");
         }
         long? previousRx = null, previousTx = null;
         long previousAt = 0;

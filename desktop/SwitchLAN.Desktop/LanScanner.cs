@@ -42,7 +42,7 @@ internal static class LanScanner
                 prefix = u.PrefixLength,
                 gateway = n.GetIPProperties().GatewayAddresses
                     .FirstOrDefault(g => g.Address.AddressFamily == AddressFamily.InterNetwork)?.Address.ToString() ?? "",
-                speed = n.Speed > 0 ? (n.Speed / 1000000).ToString() + " Mbps" : "Unknown" }))
+                speed = n.Speed > 0 ? (n.Speed / 1000000).ToString() + " Mbps" : "未知" }))
         .Cast<object>().ToArray();
 
     private static (IPAddress Ip, string Name, int Prefix) ResolveInterface(string? requestedIp)
@@ -54,11 +54,11 @@ internal static class LanScanner
                 .Select(u => (Ip: u.Address, Name: n.Name, Prefix: u.PrefixLength,
                     Priority: n.NetworkInterfaceType is NetworkInterfaceType.Ethernet or NetworkInterfaceType.Wireless80211 ? 1 : 0)))
             .ToList();
-        if (candidates.Count == 0) throw new InvalidOperationException("There is no active private IPv4 network adapter.");
+        if (candidates.Count == 0) throw new InvalidOperationException("没有活动的私有 IPv4 网卡。");
         if (!string.IsNullOrWhiteSpace(requestedIp))
         {
             var match = candidates.FirstOrDefault(c => c.Ip.ToString() == requestedIp);
-            if (match.Ip == null) throw new InvalidOperationException("The selected network adapter address has expired. Please refresh the local environment.");
+            if (match.Ip == null) throw new InvalidOperationException("选择的网卡地址已失效，请刷新本机环境。");
             return (match.Ip, match.Name, match.Prefix);
         }
         var best = candidates.OrderByDescending(c => c.Priority).First();
@@ -66,22 +66,26 @@ internal static class LanScanner
     }
 
     internal static async Task<object> ScanAsync(string? localIp = null, int startHost = 1,
-        int endHost = 254, IProgress<int>? progress = null, CancellationToken cancellationToken = default)
+        int endHost = 254, IProgress<int>? progress = null, CancellationToken cancellationToken = default,
+        Action<int, int>? onLiveProgress = null)
     {
         if (startHost < 1 || endHost > 254 || startHost > endHost || endHost - startHost > 253)
-            throw new InvalidOperationException("The scanning range must be between 1–254, and the starting address cannot be greater than the ending address.");
+            throw new InvalidOperationException("扫描范围必须在 1–254 之间，起始地址不可大于结束地址。");
         var selected = ResolveInterface(localIp);
         var octets = selected.Ip.GetAddressBytes();
         var prefix = $"{octets[0]}.{octets[1]}.{octets[2]}";
         var results = new ConcurrentBag<(int Index, string Ip, bool Ping, long? Latency, bool Smb)>();
         using var limiter = new SemaphoreSlim(24);
         var completed = 0;
+        var foundCount = 0;
         var probes = Enumerable.Range(startHost, endHost - startHost + 1).Select(async index =>
         {
             var ip = $"{prefix}.{index}";
             if (ip == selected.Ip.ToString())
             {
-                progress?.Report(Interlocked.Increment(ref completed));
+                var d = Interlocked.Increment(ref completed);
+                progress?.Report(d);
+                onLiveProgress?.Invoke(d, Volatile.Read(ref foundCount));
                 return;
             }
             await limiter.WaitAsync(cancellationToken);
@@ -92,15 +96,22 @@ internal static class LanScanner
                 var smbTask = ProbePortAsync(ip, selected.Ip);
                 await Task.WhenAll(pingTask, smbTask);
                 if (pingTask.Result.Replied || smbTask.Result)
+                {
                     results.Add((index, ip, pingTask.Result.Replied, pingTask.Result.Latency, smbTask.Result));
+                    Interlocked.Increment(ref foundCount);
+                }
             }
             finally
             {
                 limiter.Release();
-                progress?.Report(Interlocked.Increment(ref completed));
+                var d = Interlocked.Increment(ref completed);
+                progress?.Report(d);
+                onLiveProgress?.Invoke(d, Volatile.Read(ref foundCount));
             }
         });
-        await Task.WhenAll(probes);
+        var discoveryTask = LanServiceDiscovery.DiscoverAsync(selected.Ip, cancellationToken);
+        await Task.WhenAll(Task.WhenAll(probes), discoveryTask);
+        var serviceHints = discoveryTask.Result;
         var devices = new List<object>();
         var smbCount = 0;
         var hostnameChecks = 0;
@@ -118,33 +129,163 @@ internal static class LanScanner
                     shares = enumeration.Names;
                     status = enumeration.Status;
                 }
-                catch (TimeoutException) { status = "SMB connectable, but share enumeration timed out"; }
-                catch (Exception ex) when (ex is not OperationCanceledException) { status = "SMB connectable, but share enumeration failed"; }
+                catch (TimeoutException) { status = "SMB 可连接，但共享枚举超时"; }
+                catch (Exception ex) when (ex is not OperationCanceledException) { status = "SMB 可连接，但共享枚举失败"; }
             }
-            else status = item.Smb ? "445 can be connected, reaching the upper limit of enumeration" : "Device responds to Ping, but SMB 445 is not connected";
+            else status = item.Smb ? "445 可连接，达到枚举上限" : "设备响应 Ping，但 SMB 445 未连接";
             var hostname = hostnameChecks++ < 24 ? await ResolveHostNameAsync(item.Ip) : "";
+            serviceHints.TryGetValue(item.Ip, out var hint);
+            if (string.IsNullOrWhiteSpace(hostname) && !string.IsNullOrWhiteSpace(hint?.HostHint))
+                hostname = hint.HostHint;
+            var services = hint is not null ? hint.Services.OrderBy(x => x).ToArray() : Array.Empty<string>();
+            var deviceHint = hint?.DeviceTypeHint ?? "";
             devices.Add(new { ip = item.Ip, hostname, ping = item.Ping, pingMs = item.Latency,
-                port445 = item.Smb, status, shares });
+                port445 = item.Smb, status, shares, services, deviceHint });
         }
         return new { subnet = prefix + ".0/24", localIp = selected.Ip.ToString(),
             interfaceName = selected.Name, total = endHost - startHost + 1,
             startHost, endHost, devices,
-            message = "TCP 445 initiated by selected network adapter address. ICMP Ping uses Windows routing tables to select the outbound interface; the ping response does not guarantee that the share is accessible." };
+            message = "TCP 445 由所选网卡地址发起。ICMP Ping 使用 Windows 路由表选择出站接口；Ping 响应不保证共享可访问。" };
+    }
+
+    /// <summary>
+    /// Fast 1–2s targeted scan of active OS IPv4 neighbor cache entries, default gateway and recent hints.
+    /// </summary>
+    internal static async Task<object> QuickScanNeighborsAsync(string? localIp = null,
+        IReadOnlyList<string>? hintIps = null, CancellationToken cancellationToken = default,
+        Action<int, int, int>? onLiveProgress = null)
+    {
+        var selected = ResolveInterface(localIp);
+        var octets = selected.Ip.GetAddressBytes();
+        var prefix = $"{octets[0]}.{octets[1]}.{octets[2]}";
+        var hostIndices = new HashSet<int>();
+
+        // Include default gateway and common router .1
+        hostIndices.Add(1);
+        try
+        {
+            var snap = LanNeighbors.Capture(selected.Ip.ToString());
+            var json = System.Text.Json.JsonSerializer.Serialize(snap);
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            if (doc.RootElement.TryGetProperty("gateway", out var gw) && gw.ValueKind == System.Text.Json.JsonValueKind.String &&
+                IPAddress.TryParse(gw.GetString(), out var gwIp))
+            {
+                var g = gwIp.GetAddressBytes();
+                if (g[0] == octets[0] && g[1] == octets[1] && g[2] == octets[2] && g[3] is >= 1 and <= 254)
+                    hostIndices.Add(g[3]);
+            }
+            if (doc.RootElement.TryGetProperty("neighbors", out var arr) && arr.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                foreach (var n in arr.EnumerateArray())
+                {
+                    if (n.TryGetProperty("ip", out var ipEl) && ipEl.ValueKind == System.Text.Json.JsonValueKind.String &&
+                        IPAddress.TryParse(ipEl.GetString(), out var nip))
+                    {
+                        var o = nip.GetAddressBytes();
+                        if (o[0] == octets[0] && o[1] == octets[1] && o[2] == octets[2] && o[3] is >= 1 and <= 254)
+                            hostIndices.Add(o[3]);
+                    }
+                }
+            }
+        }
+        catch { }
+
+        if (hintIps is not null)
+        {
+            foreach (var h in hintIps)
+            {
+                if (IPAddress.TryParse(h, out var hip))
+                {
+                    var o = hip.GetAddressBytes();
+                    if (o[0] == octets[0] && o[1] == octets[1] && o[2] == octets[2] && o[3] is >= 1 and <= 254)
+                        hostIndices.Add(o[3]);
+                }
+            }
+        }
+        hostIndices.Remove(octets[3]);
+
+        var targetList = hostIndices.OrderBy(i => i).ToList();
+        var total = Math.Max(1, targetList.Count);
+        var results = new ConcurrentBag<(int Index, string Ip, bool Ping, long? Latency, bool Smb)>();
+        using var limiter = new SemaphoreSlim(24);
+        var completed = 0;
+        var foundCount = 0;
+
+        var quickDiscoveryTask = LanServiceDiscovery.DiscoverAsync(selected.Ip, cancellationToken);
+        await Task.WhenAll(Task.WhenAll(targetList.Select(async index =>
+        {
+            var ip = $"{prefix}.{index}";
+            await limiter.WaitAsync(cancellationToken);
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var pingTask = ProbePingDetailedAsync(ip);
+                var smbTask = ProbePortAsync(ip, selected.Ip);
+                await Task.WhenAll(pingTask, smbTask);
+                if (pingTask.Result.Replied || smbTask.Result)
+                {
+                    results.Add((index, ip, pingTask.Result.Replied, pingTask.Result.Latency, smbTask.Result));
+                    Interlocked.Increment(ref foundCount);
+                }
+            }
+            finally
+            {
+                limiter.Release();
+                var d = Interlocked.Increment(ref completed);
+                onLiveProgress?.Invoke(d, total, Volatile.Read(ref foundCount));
+            }
+        })), quickDiscoveryTask);
+        var quickHints = quickDiscoveryTask.Result;
+
+        var devices = new List<object>();
+        var smbCount = 0;
+        foreach (var item in results.OrderBy(x => x.Index))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string[] shares = [];
+            string status;
+            if (item.Smb && smbCount++ < MaxShareEnumerations)
+            {
+                try
+                {
+                    var enumeration = await Task.Run(() => EnumerateShares(item.Ip), cancellationToken)
+                        .WaitAsync(TimeSpan.FromSeconds(3), cancellationToken);
+                    shares = enumeration.Names;
+                    status = enumeration.Status;
+                }
+                catch (TimeoutException) { status = "SMB 可连接，但共享枚举超时"; }
+                catch (Exception ex) when (ex is not OperationCanceledException) { status = "SMB 可连接，但共享枚举失败"; }
+            }
+            else status = item.Smb ? "445 可连接，达到枚举上限" : "设备响应 Ping，但 SMB 445 未连接";
+            var hostname = await ResolveHostNameAsync(item.Ip);
+            quickHints.TryGetValue(item.Ip, out var hint);
+            if (string.IsNullOrWhiteSpace(hostname) && !string.IsNullOrWhiteSpace(hint?.HostHint))
+                hostname = hint.HostHint;
+            var services = hint is not null ? hint.Services.OrderBy(x => x).ToArray() : Array.Empty<string>();
+            var deviceHint = hint?.DeviceTypeHint ?? "";
+            devices.Add(new { ip = item.Ip, hostname, ping = item.Ping, pingMs = item.Latency,
+                port445 = item.Smb, status, shares, services, deviceHint });
+        }
+
+        return new { subnet = prefix + ".0/24", localIp = selected.Ip.ToString(),
+            interfaceName = selected.Name, total, quick = true,
+            startHost = 1, endHost = 254, devices,
+            message = $"秒扫在线邻居已完成（仅探测 {targetList.Count} 个活跃 ARP 邻居与默认网关）；如需发现休眠或新接入设备可使用全网段扫描。" };
     }
 
     internal static async Task<object> ScanSingleAsync(string ip, string? localIp = null)
     {
         if (!IPAddress.TryParse(ip, out var target) || target.AddressFamily != AddressFamily.InterNetwork || !IsPrivate(target))
-            throw new InvalidOperationException("Single-unit probing only supports private IPv4 addresses.");
+            throw new InvalidOperationException("单台探测仅支持私有 IPv4 地址。");
         var selected = ResolveInterface(localIp);
         var baseIp = selected.Ip.GetAddressBytes();
         var dest = target.GetAddressBytes();
         if (baseIp[0] != dest[0] || baseIp[1] != dest[1] || baseIp[2] != dest[2])
-            throw new InvalidOperationException("Only the devices in the currently selected /24 subnet can be retested individually.");
+            throw new InvalidOperationException("只能单独重测当前选中 /24 网段里的设备。");
         var ping = await ProbePingDetailedAsync(ip);
         var smb = await ProbePortAsync(ip, selected.Ip);
         string[] shares = [];
-        var status = smb ? "SMB connectable, shares not listed yet" : "445 Not ready; may not be enabled or filtered by firewall";
+        var status = smb ? "SMB 可连接，尚未列出共享" : "445 未就绪；可能未开启或被防火墙过滤";
         if (smb)
         {
             try
@@ -153,8 +294,8 @@ internal static class LanScanner
                 shares = value.Names;
                 status = value.Status;
             }
-            catch (TimeoutException) { status = "Shared enumeration timeout"; }
-            catch { status = "Shared enumeration failed"; }
+            catch (TimeoutException) { status = "共享枚举超时"; }
+            catch { status = "共享枚举失败"; }
         }
         var hostname = await ResolveHostNameAsync(ip);
         return new { ip, hostname, ping = ping.Replied, pingMs = ping.Latency, port445 = smb, shares, status };
@@ -163,10 +304,10 @@ internal static class LanScanner
     internal static string ValidatedUncPath(string ip, string share)
     {
         if (!IPAddress.TryParse(ip, out var parsed) || parsed.AddressFamily != AddressFamily.InterNetwork || !IsPrivate(parsed))
-            throw new InvalidOperationException("Only private IPv4 shares are allowed to be opened.");
+            throw new InvalidOperationException("只允许打开私有 IPv4 共享。");
         if (string.IsNullOrWhiteSpace(share) || share.Length > 80 || share is "." or ".." ||
             share.EndsWith('$') || share.Any(c => char.IsControl(c) || c is '\\' or '/' or ':' or '*' or '?' or '"' or '<' or '>' or '|'))
-            throw new InvalidOperationException("The share name is invalid.");
+            throw new InvalidOperationException("共享名称无效。");
         return @"\\" + ip + @"\" + share;
     }
     private static async Task<string> ResolveHostNameAsync(string ip)
@@ -225,8 +366,8 @@ internal static class LanScanner
         {
             var rc = NetShareEnum(@"\\" + ip, 1, out ptr, 16384, out int count, out _, ref resume);
             if (rc != 0)
-                return ([], rc == 5 ? "Windows refuses to list share (insufficient enumeration permissions)" :
-                    $"Windows cannot enumerate shares (error code {rc})");
+                return ([], rc == 5 ? "Windows 拒绝列出共享（没有足够的枚举权限）" :
+                    $"Windows 无法枚举共享（错误码 {rc}）");
             int bytes = Marshal.SizeOf<ShareInfo1>();
             var names = new List<string>();
             for (int i = 0; i < Math.Min(count, 128); i++)
@@ -237,7 +378,7 @@ internal static class LanScanner
                     names.Add(info.Name);
             }
             return (names.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
-                "Common share name listed; current account has not been verified to be able to read the file.");
+                "已列出普通共享名称；尚未验证当前账户是否能读取文件");
         }
         finally { if (ptr != IntPtr.Zero) NetApiBufferFree(ptr); }
     }
@@ -252,7 +393,7 @@ internal static class LanScanner
         if (Interlocked.Increment(ref _pendingReadChecks) > MaxPendingReadChecks)
         {
             Interlocked.Decrement(ref _pendingReadChecks);
-            return ReadCheck(ip, share, "unknown", "There are other remote read checks that have not yet been completed. Please try again later.", null);
+            return ReadCheck(ip, share, "unknown", "有其他远端读取检查尚未结束，请稍后重试。", null);
         }
         Task worker;
         try
@@ -276,31 +417,31 @@ internal static class LanScanner
         try
         {
             await worker.WaitAsync(TimeSpan.FromSeconds(5));
-            return ReadCheck(ip, share, "readable", "The current Windows identity successfully enumerated the directory; there was no verification of file contents for reading, writing, or deletion.", null);
+            return ReadCheck(ip, share, "readable", "当前 Windows 身份成功列举目录；没有验证文件内容读取、写入或删除。", null);
         }
         catch (TimeoutException)
         {
-            return ReadCheck(ip, share, "unknown", "Directory listing has timed out and permissions cannot be confirmed. The underlying SMB request may not have ended yet.", null);
+            return ReadCheck(ip, share, "unknown", "列目录已超时，无法确认权限。底层 SMB 请求可能尚未结束。", null);
         }
         catch (UnauthorizedAccessException ex)
         {
-            return ReadCheck(ip, share, "denied", "Windows denies the current identity enumeration directory; Explorer may support other legitimate credentials.", ex.HResult & 0xFFFF);
+            return ReadCheck(ip, share, "denied", "Windows 拒绝当前身份列举目录；资源管理器可能支持其他合法凭据。", ex.HResult & 0xFFFF);
         }
         catch (System.Security.SecurityException ex)
         {
-            return ReadCheck(ip, share, "denied", "Windows security policy denies directory enumeration.", ex.HResult & 0xFFFF);
+            return ReadCheck(ip, share, "denied", "Windows 安全策略拒绝目录列举。", ex.HResult & 0xFFFF);
         }
         catch (DirectoryNotFoundException ex)
         {
-            return ReadCheck(ip, share, "unknown", "The share path does not exist or is unreachable; a previously discovered share may have been revoked.", ex.HResult & 0xFFFF);
+            return ReadCheck(ip, share, "unknown", "共享路径不存在或不可达；先前发现的共享可能已被撤销。", ex.HResult & 0xFFFF);
         }
         catch (IOException ex)
         {
-            return ReadCheck(ip, share, "unknown", "A Windows I/O error occurred while enumerating the directory; possibly involving network, credentials, or SMB configuration.", ex.HResult & 0xFFFF);
+            return ReadCheck(ip, share, "unknown", "目录列举发生 Windows I/O 错误；可能涉及网络、凭据或 SMB 配置。", ex.HResult & 0xFFFF);
         }
         catch (Exception ex)
         {
-            return ReadCheck(ip, share, "unknown", "Directory enumeration failed and permissions cannot be confirmed yet.", ex.HResult & 0xFFFF);
+            return ReadCheck(ip, share, "unknown", "目录列举失败，尚不能确认权限。", ex.HResult & 0xFFFF);
         }
     }
 

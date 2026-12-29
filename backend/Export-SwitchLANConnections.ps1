@@ -29,7 +29,7 @@ try {
     })
     $sessionReadable = $true
 } catch {
-    $warnings.Add('The current identity cannot read the SMB session. Administrator rights may be required or the SMB server service is not ready.')
+    $warnings.Add('当前身份无法读取 SMB 会话，可能需要管理员权限或 SMB 服务器服务未就绪。')
 }
 try {
     $rawFiles = @(Get-SmbOpenFile -ErrorAction Stop)
@@ -46,7 +46,7 @@ try {
     })
     $filesReadable = $true
 } catch {
-    $warnings.Add('The current identity cannot read the SMB open file list; it cannot therefore be asserted that no files were accessed.')
+    $warnings.Add('当前身份无法读取 SMB 打开文件列表；不能因此断言没有文件被访问。')
 }
 $payload = @{
     kind = 'switchlan-local-smb-connections'
@@ -62,6 +62,6 @@ $payload = @{
 }
 $full = [System.IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath))
 $parent = Split-Path -Parent $full
-if (-not (Test-Path -LiteralPath $parent -PathType Container)) { throw 'The output folder does not exist.' }
+if (-not (Test-Path -LiteralPath $parent -PathType Container)) { throw '输出文件夹不存在。' }
 $json = ConvertTo-Json -InputObject $payload -Depth 7
 [System.IO.File]::WriteAllText($full, $json, (New-Object System.Text.UTF8Encoding($true)))

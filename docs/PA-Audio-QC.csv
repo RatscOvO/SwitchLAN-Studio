@@ -1,0 +1,72 @@
+﻿文件,来源或制作,分类,Hz,声道,时长（秒）,峰值 dBFS,真峰值 dBTP,LUFS,起音阈值 −40 dBFS（毫秒）,削波样本
+assets/audio/airport/room-ir.wav,2.45s 国际航站楼大穹顶多反射卷积 IR,IR,48000,2,2.450,-35.86,-35.76,-50.83,22.15,0
+assets/audio/airport/startup.wav,University of Iowa EMS：真实颤音琴录音、逐音校调与大厅卷积,main,48000,2,2.790,-1.97,-1.97,-14.01,0.42,0
+assets/audio/airport/disconnect.wav,University of Iowa EMS：真实颤音琴录音、逐音校调与大厅卷积,main,48000,2,2.290,-6.14,-6.14,-13.99,1.40,0
+assets/audio/airport/hud-enter.wav,University of Iowa EMS：真实颤音琴录音、逐音校调与大厅卷积,main,48000,2,2.620,-3.02,-3.02,-13.98,0.83,0
+assets/audio/airport/checkup-pass.wav,University of Iowa EMS：真实颤音琴录音、逐音校调与大厅卷积,main,48000,2,2.430,-2.53,-2.53,-13.96,0.79,0
+assets/audio/airport/scan-start.wav,University of Iowa EMS：真实颤音琴录音、逐音校调与大厅卷积,main,48000,2,1.810,-5.38,-5.38,-14.00,0.40,0
+assets/audio/airport/scan-done.wav,University of Iowa EMS：真实颤音琴录音、逐音校调与大厅卷积,main,48000,2,2.560,-1.98,-1.98,-14.01,0.44,0
+assets/audio/airport/device-join.wav,University of Iowa EMS：真实颤音琴录音、逐音校调与大厅卷积,main,48000,2,1.990,-2.26,-2.26,-14.00,0.40,0
+assets/audio/airport/device-leave.wav,University of Iowa EMS：真实颤音琴录音、逐音校调与大厅卷积,main,48000,2,1.820,-3.46,-3.46,-13.99,1.65,0
+assets/audio/airport/stranger-alert.wav,University of Iowa EMS：真实颤音琴录音、逐音校调与大厅卷积,main,48000,2,2.200,-3.42,-3.42,-14.00,2.85,0
+assets/audio/airport/wol-sent.wav,University of Iowa EMS：真实颤音琴录音、逐音校调与大厅卷积,main,48000,2,2.350,-2.16,-2.16,-13.99,0.69,0
+assets/audio/airport/game-found.wav,University of Iowa EMS：真实颤音琴录音、逐音校调与大厅卷积,main,48000,2,2.240,-2.90,-2.90,-13.98,1.65,0
+assets/audio/airport/radar-start.wav,University of Iowa EMS：真实颤音琴录音、逐音校调与大厅卷积,main,48000,2,1.721,-5.21,-5.21,-14.00,2.00,0
+assets/audio/airport/radar-spike.wav,University of Iowa EMS：真实颤音琴录音、逐音校调与大厅卷积,main,48000,2,2.130,-6.86,-6.86,-14.00,0.62,0
+assets/audio/airport/smb-session-in.wav,University of Iowa EMS：真实颤音琴录音、逐音校调与大厅卷积,main,48000,2,2.018,-2.73,-2.72,-14.02,2.00,0
+assets/audio/airport/admin-write-ok.wav,University of Iowa EMS：真实颤音琴录音、逐音校调与大厅卷积,main,48000,2,2.510,-2.93,-2.93,-14.00,0.62,0
+assets/audio/airport/action-error.wav,University of Iowa EMS：真实颤音琴录音、逐音校调与大厅卷积,main,48000,2,1.910,-3.77,-3.77,-14.00,0.50,0
+assets/audio/airport/copy-qr.wav,University of Iowa EMS：真实颤音琴录音、逐音校调与大厅卷积,micro,48000,2,0.270,-8.39,-8.37,-21.95,0.10,0
+assets/audio/airport/ui-tap.wav,University of Iowa EMS：真实颤音琴录音、逐音校调与大厅卷积,micro,48000,2,0.190,-9.97,-9.97,-22.05,0.71,0
+assets/audio/airport/ui-toggle.wav,University of Iowa EMS：真实颤音琴录音、逐音校调与大厅卷积,micro,48000,2,0.290,-10.73,-10.73,-21.95,0.42,0
+assets/audio/hsr/room-ir.wav,1.95s 高铁候车大厅金属弧顶卷积 IR,IR,48000,2,1.950,-35.54,-35.47,-49.61,15.15,0
+assets/audio/hsr/startup.wav,复合钢片琴与管钟物理建模、车站标志和声与高铁候车大厅卷积,main,48000,2,2.850,-3.37,-3.36,-13.99,0.27,0
+assets/audio/hsr/disconnect.wav,复合钢片琴与管钟物理建模、车站标志和声与高铁候车大厅卷积,main,48000,2,2.100,-3.96,-3.95,-13.95,0.27,0
+assets/audio/hsr/hud-enter.wav,复合钢片琴与管钟物理建模、车站标志和声与高铁候车大厅卷积,main,48000,2,2.550,-1.87,-1.86,-14.00,0.33,0
+assets/audio/hsr/checkup-pass.wav,复合钢片琴与管钟物理建模、车站标志和声与高铁候车大厅卷积,main,48000,2,2.350,-3.03,-3.03,-14.00,0.27,0
+assets/audio/hsr/scan-start.wav,复合钢片琴与管钟物理建模、车站标志和声与高铁候车大厅卷积,main,48000,2,1.550,-2.51,-2.51,-13.98,0.17,0
+assets/audio/hsr/scan-done.wav,复合钢片琴与管钟物理建模、车站标志和声与高铁候车大厅卷积,main,48000,2,2.700,-3.08,-3.08,-13.98,0.27,0
+assets/audio/hsr/device-join.wav,复合钢片琴与管钟物理建模、车站标志和声与高铁候车大厅卷积,main,48000,2,1.850,-3.16,-3.16,-14.01,0.19,0
+assets/audio/hsr/device-leave.wav,复合钢片琴与管钟物理建模、车站标志和声与高铁候车大厅卷积,main,48000,2,1.650,-3.48,-3.47,-14.01,0.23,0
+assets/audio/hsr/stranger-alert.wav,复合钢片琴与管钟物理建模、车站标志和声与高铁候车大厅卷积,main,48000,2,2.250,-3.83,-3.82,-14.00,0.19,0
+assets/audio/hsr/wol-sent.wav,复合钢片琴与管钟物理建模、车站标志和声与高铁候车大厅卷积,main,48000,2,2.250,-3.10,-3.08,-14.01,0.25,0
+assets/audio/hsr/game-found.wav,复合钢片琴与管钟物理建模、车站标志和声与高铁候车大厅卷积,main,48000,2,2.500,-3.68,-3.68,-13.98,0.33,0
+assets/audio/hsr/radar-start.wav,复合钢片琴与管钟物理建模、车站标志和声与高铁候车大厅卷积,main,48000,2,1.600,-4.53,-4.53,-13.99,0.17,0
+assets/audio/hsr/radar-spike.wav,复合钢片琴与管钟物理建模、车站标志和声与高铁候车大厅卷积,main,48000,2,2.050,-4.21,-4.21,-14.01,0.21,0
+assets/audio/hsr/smb-session-in.wav,复合钢片琴与管钟物理建模、车站标志和声与高铁候车大厅卷积,main,48000,2,1.950,-3.69,-3.69,-13.98,0.19,0
+assets/audio/hsr/admin-write-ok.wav,复合钢片琴与管钟物理建模、车站标志和声与高铁候车大厅卷积,main,48000,2,2.300,-2.84,-2.84,-13.99,0.29,0
+assets/audio/hsr/action-error.wav,复合钢片琴与管钟物理建模、车站标志和声与高铁候车大厅卷积,main,48000,2,1.700,-3.02,-3.01,-14.00,0.15,0
+assets/audio/hsr/copy-qr.wav,复合钢片琴与管钟物理建模、车站标志和声与高铁候车大厅卷积,micro,48000,2,0.280,-11.90,-11.90,-21.95,0.52,0
+assets/audio/hsr/ui-tap.wav,复合钢片琴与管钟物理建模、车站标志和声与高铁候车大厅卷积,micro,48000,2,0.200,-11.16,-11.14,-22.05,0.33,0
+assets/audio/hsr/ui-toggle.wav,复合钢片琴与管钟物理建模、车站标志和声与高铁候车大厅卷积,micro,48000,2,0.290,-12.63,-12.63,-21.95,0.85,0
+assets/audio/minimal/room-ir.wav,0.72s 温暖木质室内短反射卷积 IR,IR,48000,2,0.720,-32.28,-32.23,-47.70,9.19,0
+assets/audio/minimal/startup.wav,University of Iowa EMS：真实马林巴纱槌录音、逐音校调与短室内卷积,main,48000,2,2.040,-3.52,-3.51,-13.99,3.81,0
+assets/audio/minimal/disconnect.wav,University of Iowa EMS：真实马林巴纱槌录音、逐音校调与短室内卷积,main,48000,2,1.540,-6.06,-6.06,-14.00,2.33,0
+assets/audio/minimal/hud-enter.wav,University of Iowa EMS：真实马林巴纱槌录音、逐音校调与短室内卷积,main,48000,2,1.870,-3.20,-3.20,-13.99,5.12,0
+assets/audio/minimal/checkup-pass.wav,University of Iowa EMS：真实马林巴纱槌录音、逐音校调与短室内卷积,main,48000,2,1.680,-1.84,-1.84,-14.01,2.48,0
+assets/audio/minimal/scan-start.wav,University of Iowa EMS：真实马林巴纱槌录音、逐音校调与短室内卷积,main,48000,2,1.060,-1.40,-1.40,-14.00,1.35,0
+assets/audio/minimal/scan-done.wav,University of Iowa EMS：真实马林巴纱槌录音、逐音校调与短室内卷积,main,48000,2,1.810,-3.66,-3.65,-14.00,3.83,0
+assets/audio/minimal/device-join.wav,University of Iowa EMS：真实马林巴纱槌录音、逐音校调与短室内卷积,main,48000,2,1.240,-2.87,-2.87,-14.03,1.54,0
+assets/audio/minimal/device-leave.wav,University of Iowa EMS：真实马林巴纱槌录音、逐音校调与短室内卷积,main,48000,2,1.070,-3.91,-3.91,-14.00,2.27,0
+assets/audio/minimal/stranger-alert.wav,University of Iowa EMS：真实马林巴纱槌录音、逐音校调与短室内卷积,main,48000,2,1.450,-3.86,-3.86,-14.00,1.77,0
+assets/audio/minimal/wol-sent.wav,University of Iowa EMS：真实马林巴纱槌录音、逐音校调与短室内卷积,main,48000,2,1.600,-4.42,-4.42,-14.01,5.10,0
+assets/audio/minimal/game-found.wav,University of Iowa EMS：真实马林巴纱槌录音、逐音校调与短室内卷积,main,48000,2,1.490,-3.14,-3.14,-14.03,2.29,0
+assets/audio/minimal/radar-start.wav,University of Iowa EMS：真实马林巴纱槌录音、逐音校调与短室内卷积,main,48000,2,1.000,-1.37,-1.37,-14.06,0.98,0
+assets/audio/minimal/radar-spike.wav,University of Iowa EMS：真实马林巴纱槌录音、逐音校调与短室内卷积,main,48000,2,1.380,-5.71,-5.71,-14.00,4.02,0
+assets/audio/minimal/smb-session-in.wav,University of Iowa EMS：真实马林巴纱槌录音、逐音校调与短室内卷积,main,48000,2,1.370,-2.40,-2.40,-14.00,1.33,0
+assets/audio/minimal/admin-write-ok.wav,University of Iowa EMS：真实马林巴纱槌录音、逐音校调与短室内卷积,main,48000,2,1.760,-1.62,-1.62,-13.96,5.08,0
+assets/audio/minimal/action-error.wav,University of Iowa EMS：真实马林巴纱槌录音、逐音校调与短室内卷积,main,48000,2,1.160,-6.47,-6.47,-13.99,4.02,0
+assets/audio/minimal/copy-qr.wav,University of Iowa EMS：真实马林巴纱槌录音、逐音校调与短室内卷积,micro,48000,2,0.270,-7.68,-7.68,-21.95,0.44,0
+assets/audio/minimal/ui-tap.wav,University of Iowa EMS：真实马林巴纱槌录音、逐音校调与短室内卷积,micro,48000,2,0.190,-9.87,-9.87,-21.95,2.29,0
+assets/audio/minimal/ui-toggle.wav,University of Iowa EMS：真实马林巴纱槌录音、逐音校调与短室内卷积,micro,48000,2,0.290,-11.42,-11.42,-22.05,1.62,0
+assets/audio/voices/device-join.wav,Microsoft Neural TTS (XiaoxiaoNeural + AriaNeural) 双语母带,voice,48000,2,8.553,-5.53,-5.51,-15.00,5.00,0
+assets/audio/voices/game-found.wav,Microsoft Neural TTS (XiaoxiaoNeural + AriaNeural) 双语母带,voice,48000,2,8.221,-4.26,-4.25,-15.00,5.00,0
+assets/audio/voices/pool-file-in.wav,Microsoft Neural TTS (XiaoxiaoNeural + AriaNeural) 双语母带,voice,48000,2,9.351,-3.75,-3.74,-14.99,5.00,0
+assets/audio/voices/pool-peer-join.wav,Microsoft Neural TTS (XiaoxiaoNeural + AriaNeural) 双语母带,voice,48000,2,10.460,-3.51,-3.51,-14.94,5.00,0
+assets/audio/voices/pool-ready.wav,Microsoft Neural TTS (XiaoxiaoNeural + AriaNeural) 双语母带,voice,48000,2,9.819,-3.16,-3.14,-15.00,5.00,0
+assets/audio/voices/pool-wiped.wav,Microsoft Neural TTS (XiaoxiaoNeural + AriaNeural) 双语母带,voice,48000,2,9.460,-1.47,-1.47,-15.00,5.00,0
+assets/audio/voices/radar-spike.wav,Microsoft Neural TTS (XiaoxiaoNeural + AriaNeural) 双语母带,voice,48000,2,9.226,-2.82,-2.82,-15.00,5.00,0
+assets/audio/voices/scan-done.wav,Microsoft Neural TTS (XiaoxiaoNeural + AriaNeural) 双语母带,voice,48000,2,9.211,-2.62,-2.61,-15.00,5.00,0
+assets/audio/voices/startup.wav,Microsoft Neural TTS (XiaoxiaoNeural + AriaNeural) 双语母带,voice,48000,2,10.429,-2.75,-2.74,-15.02,5.00,0
+assets/audio/voices/stranger-alert.wav,Microsoft Neural TTS (XiaoxiaoNeural + AriaNeural) 双语母带,voice,48000,2,9.101,-3.00,-2.98,-15.00,5.00,0
+assets/audio/voices/wol-sent.wav,Microsoft Neural TTS (XiaoxiaoNeural + AriaNeural) 双语母带,voice,48000,2,9.317,-1.47,-1.46,-15.01,5.00,0

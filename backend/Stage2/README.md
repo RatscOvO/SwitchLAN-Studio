@@ -1,7 +1,7 @@
-# Elevated Windows management
+# Stage 2A 独立测试脚本 / Stage 3 真实管理 helper
 
-`Invoke-SwitchLANManage.ps1` is a one-shot helper called by the desktop host for fixed account and SMB management actions. Despite the historical directory name, it includes later Core functionality. Read the root README and SECURITY.md for current behavior.
+`Invoke-SwitchLANStage2Test.ps1` 保留原有独立固定测试项目；`Invoke-SwitchLANManage.ps1` 已升级到 Stage 3，用于一次性 UAC 托管操作。**请以根目录 README 和 docs/STAGE3-CHANGELOG-AND-TEST.md 为准**，旧 Stage 2B 报告是历史记录。
 
-It requires administrator privileges and verifies that the UAC identity matches the desktop caller SID. Requests and results use temporary JSON files. The host removes them after reading the result. Ownership markers and the managed registry remain language-independent.
+Helper 接收带 `callerSid` 的 JSON 请求与结果文件路径，必须管理员身份且 UAC 身份与调用桌面进程相同。允许的动作：`create-user`、`delete-user`、`set-user-enabled`、`reset-user-password`、`create-share`、`delete-share`。
 
-`Invoke-SwitchLANStage2Test.ps1` is an opt-in integration test that creates and removes dedicated Windows test objects. It is not part of normal startup or CI. Run it only in an isolated Windows test environment after reviewing the script.
+新托管清单：`%ProgramData%\SwitchLAN Studio\managed.json`。旧 Stage 2B 的 LocalAppData 清单不做自动迁移。密码生成后返回给调用者但不落入清单；结果文件由 .NET 宿主读取后删除。修改防火墙及非托管对象一律不支持。

@@ -1,97 +1,43 @@
 # SwitchLAN Studio
 
-**A Windows desktop console for local accounts, SMB file sharing, LAN discovery and multiplayer diagnostics.**
+**Windows 11 本地账户、SMB 文件共享、局域网协作与联机诊断桌面控制台（Core 1.9.2 · Jelly UI）。**
 
-[中文版 / Chinese edition](https://github.com/RatscOvO/SwitchLAN-Studio/tree/zh-CN)
+基于 C# / .NET 8 WinForms + Edge WebView2 + Windows PowerShell 5.1 构建，提供果冻液态玻璃双主题、离线广播灵动岛与极客大屏视图。
 
-Core **1.4.5 Beta · English edition**. Built with C#/.NET 8, WinForms, WebView2 and Windows PowerShell 5.1. The HTML interface runs inside the desktop application.
+![SwitchLAN Studio Core 1.9.2 拓扑界面预览](docs/previews-1.9.2/01-Light-Jelly-Topology.png)
 
-![English file-sharing interface with synthetic demo data](docs/preview-english-shares-MOCK.png)
+## 核心特性
+- **账户与共享管理**：标准本地账户增删改与密码重置、SMB 文件夹共享创建与权限巡检、入站会话与打开文件查看（主界面非提权运行，写操作通过一次性 UAC 助手执行）。
+- **局域网发现与实时拓扑**：同网段 IPv4 设备扫描、mDNS / SSDP 服务发现、OUI 厂商识别与随机隐私 MAC 标注、邻居变化实时追踪与网络雷达（ICMP / TCP / 流量监控）。
+- **局域网协作文件池与共享剪贴板**：文件夹自动打包、批量 ZIP 下载、手机扫码流式上传（最高 512 MB）、高熵令牌轮换与房间暗号隔离、跨机剪贴板同步。
+- **游戏联机中心与运维工具箱**：支持 Minecraft Java / Bedrock 及 Steam `A2S_INFO` 游戏发现、SSH 快捷打开、DNS 优选、系统托盘驻留与 `Ctrl+K` 全局命令面板。
+- **Jelly UI 与离线广播音效**：冰蓝奶白 / 柔雾蓝紫双主题、可移动灵动岛与极客大屏，内置 18 组离线双语 PA 广播音效试听台。
 
-## What it does
+## 运行环境
+- Windows 11 x64
+- [.NET 8 SDK x64](https://dotnet.microsoft.com/download/dotnet/8.0)（源码构建运行）
+- [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)
+- Windows PowerShell 5.1
 
-- Manage standard local accounts: create accounts, edit details, enable or disable accounts, reset passwords and perform guarded deletion.
-- Create SMB shares for existing folders, edit share descriptions and direct SMB permissions, and stop sharing while keeping local files.
-- Inspect SMB and NTFS permission entries alongside local group membership. This is evidence for troubleshooting, not a calculation of effective access.
-- View inbound SMB sessions and open files when Windows grants the required read permissions.
-- Discover devices on an authorized private IPv4 /24 subnet and test whether the current account can list a shared folder.
-- Discover Minecraft Java/Bedrock endpoints and probe selected ports for other games.
-- Monitor measured ICMP round-trip times, optional TCP reachability and local adapter traffic with Network Radar.
-
-## Requirements
-
-- Windows 11 x64 is the intended target. Other Windows versions have not been validated for this release.
-- [.NET 8 SDK x64](https://dotnet.microsoft.com/download/dotnet/8.0) to build from source. A packaged framework-dependent build needs the .NET 8 Windows Desktop Runtime instead.
-- [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
-- Windows PowerShell 5.1 and Windows networking/account-management modules.
-- Internet access for the first NuGet package restore.
-
-## Run from source
-
-Download and extract the complete repository, then double-click **`Start-SwitchLAN.cmd`**. It builds the current source and launches the desktop window.
-
-Or use PowerShell from the repository root:
+## 快速运行
+下载或克隆本仓库后，双击根目录的 **`Start-SwitchLAN.cmd`** 即可自动构建并启动桌面端，或在 PowerShell 中运行：
 
 ```powershell
 dotnet build .\desktop\SwitchLAN.Desktop\SwitchLAN.Desktop.csproj -c Release
 dotnet .\desktop\SwitchLAN.Desktop\bin\Release\net8.0-windows\SwitchLAN.Desktop.dll
 ```
 
-Opening `index.html` in a browser does not enable Windows management. A disconnected browser view never invents local accounts, shares or network measurements.
+> 直接在浏览器中打开 `index.html` 无法调用 Windows 底层管理能力。
 
-The main window runs without elevation. Write operations request UAC through a fixed, one-shot PowerShell helper. Protected accounts and system shares cannot be modified through the normal management actions.
-
-## English edition
-
-The interface, confirmations, application-generated native errors, PowerShell diagnostics and launch instructions are in English. Dates and times use the `en-US` display locale; your system time zone is retained. Account names, share names, paths, server descriptions and Windows-generated error messages remain as supplied by Windows or the remote device.
-
-This edition uses the same local data locations and managed-object markers as the Chinese edition. Run one edition at a time. The two editions operate on the same Windows accounts and shares.
-
-## Checks
-
-Read-only source checks:
-
+## 源码检查
 ```powershell
 node tests/test-policy.js
+node tests/test-qrcode.js
 python -X utf8 tests/test-core14-static.py
 python -X utf8 tests/test-core131-static.py
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/Check-PowerShellScripts.ps1
 dotnet build desktop/SwitchLAN.Desktop/SwitchLAN.Desktop.csproj -c Release
 ```
 
-Browser regression tests use synthetic Windows data and require Python Playwright:
-
-```powershell
-python -m pip install -r tests/requirements.txt
-python -m playwright install chromium
-python -X utf8 tests/browser-english.py
-python -X utf8 tests/browser-ux145.py
-python -X utf8 tests/browser-core14.py
-python -X utf8 tests/browser-games141.py
-python -X utf8 tests/browser-radar144.py
-```
-
-See [validation notes](docs/VALIDATION.md) for what was checked and what still requires a dedicated Windows test setup. Build success and simulated UI checks do not verify UAC, real account changes, NTFS cleanup or access from another PC.
-
-## Data and privacy
-
-Local state and reports are stored under `%LOCALAPPDATA%\SwitchLAN Studio`; the managed-object registry is `%PROGRAMDATA%\SwitchLAN Studio\managed.json`. The desktop log is `%TEMP%\SwitchLAN.Desktop.log`.
-
-Snapshots, diagnostic reports and screenshots can contain account names, SIDs, IP addresses, hostnames and private paths. Redact them before attaching them to issues. Never publish generated passwords or temporary request/result files. These runtime files and build outputs are excluded by `.gitignore`.
-
-## Project layout
-
-| Path | Purpose |
-| --- | --- |
-| `desktop/SwitchLAN.Desktop/` | Windows host, fixed UI bridge and network probes |
-| `backend/` | Read-only Windows collectors |
-| `backend/Stage2/` | Guarded, one-shot elevated management helper and opt-in integration tests |
-| `js/`, `assets/`, `index.html` | Embedded interface |
-| `tests/` | Policy, encoding, structure and simulated browser checks |
-| `tools/` | Read-only startup checks |
-
-## Contributing and license
-
-Read [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md) before changing the management layer. Report bugs using the issue templates; include redacted errors and reproduction steps.
-
-Project code is released under the [MIT License](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party attribution. SwitchLAN Studio is independent of Microsoft, Apple and the game vendors mentioned here.
+## 开源许可
+本项目基于 [MIT License](LICENSE) 开源，第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，安全边界说明见 [SECURITY.md](SECURITY.md)。

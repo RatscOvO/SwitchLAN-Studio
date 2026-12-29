@@ -1,37 +1,94 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
 namespace SwitchLAN.Desktop;
 
-public sealed class MainForm : Form
+public sealed partial class MainForm : Form
 {
+    private const int DwmwaWindowCornerPreference = 33;
+    private const int DwmwcpDefault = 0;
+    private const int DwmwcpRound = 2;
+
+    [DllImport("dwmapi.dll", PreserveSig = true)]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
     private const string VirtualHost = "switchlan.local";
     private readonly WebView2 _webView = new();
     private readonly BackendRunner _backend = new();
+    private readonly LanFilePool _filePool = new();
     private bool _busy;
+    private bool _readingNeighbors;
+    private bool _exportingPortable;
     private CancellationTokenSource? _lanCancellation;
     private CancellationTokenSource? _gameCancellation;
     private CancellationTokenSource? _radarCancellation;
+    private CancellationTokenSource? _exportCancellation;
+    private CancellationTokenSource? _toolboxCancellation;
+    private bool _toolboxBusy;
     private int _radarRunId;
+    private (Rectangle Bounds, FormWindowState State, FormBorderStyle Border)? _beforeFullscreen;
+    private (Rectangle Bounds, FormWindowState State, FormBorderStyle Border, Size Minimum, bool WasTopMost)? _beforeMini;
     private string _lastSnapshotFailure = string.Empty;
+    private string _lastExportedZipPath = string.Empty;
+    private string _lastDownloadedPoolPath = string.Empty;
 
     public MainForm()
     {
-        Text = "SwitchLAN Studio · Core 1.4.5 · English";
+        Text = "SwitchLAN Studio · Core 1.9.2";
         ClientSize = new Size(1280, 860);
-        MinimumSize = new Size(980, 680);
+        MinimumSize = new Size(480, 540);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(10, 14, 22);
 
+        _filePool.StateChanged += state => { PostSafe(new { type = "pool-state", state }); if (!IsDisposed) try { BeginInvoke(UpdateTrayTooltip); } catch { } };
+        _filePool.TransferProgress += progress => PostSafe(new { type = "pool-transfer-progress", progress });
+        _filePool.PoolActivity += (kind, text) => PostSafe(new { type = "pool-activity", kind, text });
+
         _webView.Dock = DockStyle.Fill;
         Controls.Add(_webView);
+        InitializeTrayAndWindowState();
         Load += MainForm_Load;
-        FormClosing += (_, _) => {
-            try { _radarCancellation?.Cancel(); } catch (ObjectDisposedException) { }
-            _lanCancellation?.Cancel(); _gameCancellation?.Cancel(); _webView.Dispose();
+        FormClosing += (_, args) => {
+            if (!_forceExit && _minimizeToTray && args.CloseReason == CloseReason.UserClosing)
+            {
+                args.Cancel = true;
+                HideToTray();
+                return;
+            }
+            TryCancel(_radarCancellation);
+            TryCancel(_lanCancellation);
+            TryCancel(_gameCancellation);
+            TryCancel(_exportCancellation);
+            TryCancel(_toolboxCancellation);
+            if (_filePool.IsRunning)
+            {
+                try { Task.Run(() => _filePool.LeaveAsync()).Wait(TimeSpan.FromMilliseconds(2600)); } catch { }
+            }
+            CleanupTrayAndPersist();
+            _webView.Dispose();
         };
+    }
+
+    private static void TryCancel(CancellationTokenSource? cts)
+    {
+        try { cts?.Cancel(); } catch (ObjectDisposedException) { }
+    }
+
+    private void ApplyWindowCornerPreference(int preference)
+    {
+        if (!IsHandleCreated) return;
+        try
+        {
+            int value = preference;
+            _ = DwmSetWindowAttribute(Handle, DwmwaWindowCornerPreference, ref value, sizeof(int));
+        }
+        catch
+        {
+            // Safe no-op on Windows versions without DWMWA_WINDOW_CORNER_PREFERENCE.
+        }
     }
 
     private async void MainForm_Load(object? sender, EventArgs e)
@@ -47,8 +104,8 @@ public sealed class MainForm : Form
             DesktopLog.Write("WebView2 startup failure: " + ex);
             MessageBox.Show(
                 this,
-                "Unable to start built-in interface.\r\n\r\n" + ex.Message +
-                "\r\n\r\nPlease confirm that the Microsoft Edge WebView2 Runtime is installed and that the web/ and backend/ directories are included in the project build output.",
+                "无法启动内置界面。\r\n\r\n" + ex.Message +
+                "\r\n\r\n请确认已安装 Microsoft Edge WebView2 Runtime，并且项目构建输出中包含 web/ 与 backend/ 目录。",
                 "SwitchLAN Studio",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error);
@@ -61,7 +118,7 @@ public sealed class MainForm : Form
         var indexPath = Path.Combine(_backend.WebRoot, "index.html");
         if (!File.Exists(indexPath))
         {
-            throw new FileNotFoundException("The built-in web page file cannot be found.", indexPath);
+            throw new FileNotFoundException("找不到内置网页文件。", indexPath);
         }
 
         var userDataFolder = Path.Combine(_backend.DataRoot, "WebView2");
@@ -94,14 +151,15 @@ public sealed class MainForm : Form
             if (!args.IsSuccess)
             {
                 MessageBox.Show(this,
-                    "The SwitchLAN interface did not load successfully. Please run Check-SwitchLAN.cmd to view navigation errors.\r\n" +
+                    "SwitchLAN 界面没有成功加载。请运行 Check-SwitchLAN.cmd，查看导航错误。\r\n" +
                     "WebView2: " + args.WebErrorStatus,
-                    "SwitchLAN interface loading error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    "SwitchLAN 界面加载错误", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         };
         core.DOMContentLoaded += (_, _) => DesktopLog.Write("WebView2 DOM content loaded.");
         core.ProcessFailed += (_, args) => DesktopLog.Write("WebView2 process failed: " + args.ProcessFailedKind);
 
+        core.ContainsFullScreenElementChanged += (_, _) => SetDisplayFullscreen(core.ContainsFullScreenElement);
         core.NewWindowRequested += Core_NewWindowRequested;
         core.WebMessageReceived += Core_WebMessageReceived;
         core.DocumentTitleChanged += (_, _) =>
@@ -115,6 +173,63 @@ public sealed class MainForm : Form
 
         core.Navigate($"https://{VirtualHost}/index.html");
         DesktopLog.Write("Navigate called: https://" + VirtualHost + "/index.html");
+    }
+
+    private void SetDisplayFullscreen(bool enabled)
+    {
+        if (enabled)
+        {
+            if (_beforeFullscreen.HasValue || _beforeMini.HasValue) return;
+            var screen = Screen.FromHandle(Handle).Bounds;
+            _beforeFullscreen = (WindowState == FormWindowState.Normal ? Bounds : RestoreBounds,
+                WindowState, FormBorderStyle);
+            WindowState = FormWindowState.Normal;
+            FormBorderStyle = FormBorderStyle.None;
+            Bounds = screen;
+        }
+        else if (_beforeFullscreen is { } previous)
+        {
+            _beforeFullscreen = null;
+            FormBorderStyle = previous.Border;
+            Bounds = previous.Bounds;
+            WindowState = previous.State;
+        }
+    }
+
+    // This is a window presentation command and uses no administrative bridge.
+    private void SetIslandWindow(bool enabled)
+    {
+        if (enabled && _beforeFullscreen.HasValue)
+        {
+            Post(new { type = "pa-mini-state", active = false, error = "请先退出极客全屏" });
+            return;
+        }
+
+        if (enabled && !_beforeMini.HasValue)
+        {
+            _beforeMini = (WindowState == FormWindowState.Normal ? Bounds : RestoreBounds,
+                WindowState, FormBorderStyle, MinimumSize, TopMost);
+            var area = Screen.FromHandle(Handle).WorkingArea;
+            var width = Math.Min(area.Width, (int)Math.Round(560 * DeviceDpi / 96d));
+            var height = Math.Min(area.Height, (int)Math.Round(124 * DeviceDpi / 96d));
+            WindowState = FormWindowState.Normal;
+            MinimumSize = System.Drawing.Size.Empty;
+            FormBorderStyle = FormBorderStyle.None;
+            Bounds = new Rectangle(area.Left + (area.Width - width) / 2, area.Top + Math.Min(8, area.Height - height), width, height);
+            TopMost = true;
+            ApplyWindowCornerPreference(DwmwcpRound);
+        }
+        else if (!enabled && _beforeMini is { } previous)
+        {
+            _beforeMini = null;
+            TopMost = previous.WasTopMost;
+            FormBorderStyle = previous.Border;
+            MinimumSize = previous.Minimum;
+            Bounds = previous.Bounds;
+            WindowState = previous.State;
+            ApplyWindowCornerPreference(DwmwcpDefault);
+        }
+        Post(new { type = "pa-mini-state", active = _beforeMini.HasValue });
     }
 
     private void Core_NavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
@@ -146,7 +261,7 @@ public sealed class MainForm : Form
                 !message.TryGetProperty("type", out var typeElement) ||
                 typeElement.ValueKind != JsonValueKind.String)
             {
-                PostError("Unrecognized desktop message.");
+                PostError("无法识别的桌面消息。");
                 return;
             }
 
@@ -154,7 +269,7 @@ public sealed class MainForm : Form
         }
         catch (JsonException)
         {
-            PostError("Desktop message is not valid JSON.");
+            PostError("桌面消息不是有效 JSON。");
             return;
         }
 
@@ -165,10 +280,17 @@ public sealed class MainForm : Form
             return;
         }
         // Log message TYPE only: requests may contain account passwords.
-        DesktopLog.Write("WebView2 message received: " + (type ?? "(missing)"));
+        if (type != "lan-neighbors")
+            DesktopLog.Write("WebView2 message received: " + (type ?? "(missing)"));
         if (string.Equals(type, "ui-ready", StringComparison.Ordinal))
         {
             DesktopLog.Write("JavaScript bootstrap reached the desktop bridge.");
+            Post(new { type = "desktop-prefs", minimizeToTray = _minimizeToTray });
+            return;
+        }
+        if (type is "desktop-prefs-get" or "desktop-prefs-set" or "desktop-hide-tray" or "desktop-exit")
+        {
+            HandleDesktopPrefsMessage(type, message);
             return;
         }
         if (string.Equals(type, "ui-error", StringComparison.Ordinal))
@@ -185,6 +307,78 @@ public sealed class MainForm : Form
             OpenDiagnostics();
             return;
         }
+        if (string.Equals(type, "export-portable-zip", StringComparison.Ordinal))
+        {
+            await RunPortableExportAsync();
+            return;
+        }
+        if (string.Equals(type, "open-exported-zip", StringComparison.Ordinal))
+        {
+            OpenExportedZip();
+            return;
+        }
+        if (type is "pool-start" or "pool-scan" or "pool-leave" or "pool-state-get"
+            or "pool-pick-files" or "pool-pick-folder" or "pool-drop-files"
+            or "pool-download-file" or "pool-download-batch" or "pool-preview-file"
+            or "pool-remove-file" or "pool-open-downloaded"
+            or "pool-add-note" or "pool-remove-note" or "pool-rebalance"
+            or "pool-rotate-token")
+        {
+            await HandleFilePoolMessageAsync(type, message, e);
+            return;
+        }
+        if (type is "toolbox-overview" or "toolbox-diag-run" or "toolbox-dns-scan"
+            or "toolbox-dns-apply" or "toolbox-dns-reset" or "toolbox-trace-run"
+            or "toolbox-probe-run" or "toolbox-flush-dns" or "toolbox-open-proxy"
+            or "toolbox-cancel")
+        {
+            await HandleToolboxMessageAsync(type, message);
+            return;
+        }
+
+        if (type is "pa-mini-enter" or "pa-mini-exit")
+        {
+            SetIslandWindow(type == "pa-mini-enter");
+            return;
+        }
+
+        if (type is "lan-wol" or "lan-probe-services" or "lan-open-service")
+        {
+            await RunLanDeviceToolAsync(type, message);
+            return;
+        }
+
+        if (type == "lan-health-ping")
+        {
+            await RunGatewayCheckAsync(message);
+            return;
+        }
+
+        if (type == "lan-neighbors")
+        {
+            var localIp = ReadString(message, "localIp");
+            var request = ReadString(message, "request");
+            if (_readingNeighbors)
+            {
+                Post(new { type = "lan-neighbors-result", request, ok = false, message = "网卡读取尚未完成" });
+                return;
+            }
+
+            _readingNeighbors = true;
+            object reply;
+            try
+            {
+                var snapshot = await Task.Run(() => LanNeighbors.Capture(localIp));
+                reply = new { type = "lan-neighbors-result", request, ok = true, snapshot };
+            }
+            catch (Exception ex)
+            {
+                reply = new { type = "lan-neighbors-result", request, ok = false, message = ex.Message };
+            }
+            finally { _readingNeighbors = false; }
+            if (!IsDisposed && !_webView.IsDisposed) Post(reply);
+            return;
+        }
 
         if (string.Equals(type, "radar-stop", StringComparison.Ordinal))
         {
@@ -199,7 +393,7 @@ public sealed class MainForm : Form
                 var interval = ReadBoundedInt(message, "intervalMs", 2000, 1000, 10000);
                 if (!message.TryGetProperty("targets", out var list) || list.ValueKind != JsonValueKind.Array ||
                     list.GetArrayLength() > 8)
-                    throw new InvalidOperationException("The monitoring target is illegal, the maximum number is 8.");
+                    throw new InvalidOperationException("监测目标不合法，最多 8 台。");
                 var targets = new List<NetworkRadar.Target>();
                 foreach (var item in list.EnumerateArray())
                 {
@@ -207,12 +401,12 @@ public sealed class MainForm : Form
                     var ip = RequireString(item, "ip");
                     var port = ReadBoundedInt(item, "port", 0, 0, 65535);
                     var name = RequireString(item, "name");
-                    if (id.Length > 48 || name.Length > 60) throw new InvalidOperationException("Target name is too long.");
+                    if (id.Length > 48 || name.Length > 60) throw new InvalidOperationException("目标名称太长。");
                     NetworkRadar.RequireUnicastIPv4(ip);
                     targets.Add(new NetworkRadar.Target(id, name, ip, port));
                 }
                 if (targets.Select(t => t.id).Distinct().Count() != targets.Count)
-                    throw new InvalidOperationException("Duplicate monitoring target ID.");
+                    throw new InvalidOperationException("监控目标标识重复。");
                 NetworkRadar.RequireUnicastIPv4(localIp);
                 StopRadar();
                 var cts = new CancellationTokenSource();
@@ -229,7 +423,7 @@ public sealed class MainForm : Form
         }
         if (string.Equals(type, "radar-listeners", StringComparison.Ordinal))
         {
-            if (_busy) { Post(new { type = "radar-listeners-result", ok = false, message = "Another Windows operation is in progress." }); return; }
+            if (_busy) { Post(new { type = "radar-listeners-result", ok = false, message = "另一项 Windows 操作正在执行。" }); return; }
             _busy = true;
             try { await RefreshListenersAsync(); }
             catch (Exception ex) { Post(new { type = "radar-listeners-result", ok = false, message = ex.Message }); }
@@ -245,7 +439,7 @@ public sealed class MainForm : Form
         if (string.Equals(type, "game-scan", StringComparison.Ordinal) ||
             string.Equals(type, "game-check", StringComparison.Ordinal))
         {
-            if (_busy) { Post(new { type = "game-result", ok = false, message = "There are other operations currently underway." }); return; }
+            if (_busy) { Post(new { type = "game-result", ok = false, message = "当前还有其他操作。" }); return; }
             _busy = true;
             using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(40));
             _gameCancellation = cancellation;
@@ -272,7 +466,7 @@ public sealed class MainForm : Form
             }
             catch (OperationCanceledException)
             {
-                Post(new { type = "game-result", ok = false, cancelled = true, message = "Game detection canceled." });
+                Post(new { type = "game-result", ok = false, cancelled = true, message = "已取消游戏探测。" });
             }
             catch (Exception ex) { Post(new { type = "game-result", ok = false, message = ex.Message }); }
             finally { _gameCancellation = null; _busy = false; }
@@ -286,7 +480,7 @@ public sealed class MainForm : Form
         }
         if (string.Equals(type, "lan-scan", StringComparison.Ordinal))
         {
-            if (_busy) { PostError("Please complete the current operation first."); return; }
+            if (_busy) { PostError("请先完成当前操作。"); return; }
             _busy = true;
             using var cancellation = new CancellationTokenSource();
             _lanCancellation = cancellation;
@@ -295,14 +489,48 @@ public sealed class MainForm : Form
                 var localIp = ReadString(message, "localIp");
                 var start = ReadBoundedInt(message, "startHost", 1, 1, 254);
                 var end = ReadBoundedInt(message, "endHost", 254, 1, 254);
-                if (start > end) throw new InvalidOperationException("The start address is greater than the end address.");
-                var progress = new Progress<int>(done => Post(new { type = "lan-scan-progress", done, total = end - start + 1 }));
-                var result = await LanScanner.ScanAsync(localIp, start, end, progress, cancellation.Token);
+                if (start > end) throw new InvalidOperationException("起始地址大于结束地址。");
+                var totalHosts = end - start + 1;
+                int lastReportedFound = 0;
+                int lastReportedDone = 0;
+                var result = await LanScanner.ScanAsync(localIp, start, end, null, cancellation.Token, (done, found) =>
+                {
+                    if (done == totalHosts || found > lastReportedFound || done - lastReportedDone >= 4)
+                    {
+                        lastReportedFound = found;
+                        lastReportedDone = done;
+                        PostSafe(new { type = "lan-scan-progress", done, total = totalHosts, found });
+                    }
+                });
                 Post(new { type = "lan-scan-result", ok = true, result });
             }
             catch (OperationCanceledException)
             {
-                Post(new { type = "lan-scan-result", ok = false, cancelled = true, message = "The scan has been canceled and the results of the previous round are retained." });
+                Post(new { type = "lan-scan-result", ok = false, cancelled = true, message = "扫描已取消，保留上一轮结果。" });
+            }
+            catch (Exception ex) { Post(new { type = "lan-scan-result", ok = false, message = ex.Message }); }
+            finally { _lanCancellation = null; _busy = false; }
+            return;
+        }
+        if (string.Equals(type, "lan-quick-scan", StringComparison.Ordinal))
+        {
+            if (_busy) { PostError("请先完成当前操作。"); return; }
+            _busy = true;
+            using var cancellation = new CancellationTokenSource();
+            _lanCancellation = cancellation;
+            try
+            {
+                var localIp = ReadString(message, "localIp");
+                var hints = ReadStringList(message, "hintIps");
+                var result = await LanScanner.QuickScanNeighborsAsync(localIp, hints, cancellation.Token, (done, total, found) =>
+                {
+                    PostSafe(new { type = "lan-scan-progress", done, total, found });
+                });
+                Post(new { type = "lan-scan-result", ok = true, result });
+            }
+            catch (OperationCanceledException)
+            {
+                Post(new { type = "lan-scan-result", ok = false, cancelled = true, message = "快速探测已取消。" });
             }
             catch (Exception ex) { Post(new { type = "lan-scan-result", ok = false, message = ex.Message }); }
             finally { _lanCancellation = null; _busy = false; }
@@ -310,7 +538,7 @@ public sealed class MainForm : Form
         }
         if (string.Equals(type, "lan-rescan-one", StringComparison.Ordinal))
         {
-            if (_busy) { PostError("Please complete the current operation first."); return; }
+            if (_busy) { PostError("请先完成当前操作。"); return; }
             _busy = true;
             try
             {
@@ -339,7 +567,7 @@ public sealed class MainForm : Form
 
         if (string.Equals(type, "lan-share-check", StringComparison.Ordinal))
         {
-            if (_busy) { PostError("Please complete the current operation first. "); return; }
+            if (_busy) { PostError("请先完成当前操作。 "); return; }
             _busy = true;
             try {
                 var ip = RequireString(message, "ip");
@@ -360,7 +588,7 @@ public sealed class MainForm : Form
 
         if (_busy)
         {
-            PostError("The last local operation is still in progress, please wait.");
+            PostError("上一次本机操作仍在进行，请稍候。");
             return;
         }
 
@@ -404,18 +632,86 @@ public sealed class MainForm : Form
                     await AdminActionAsync(type, message);
                     break;
                 default:
-                    PostError("Unsupported native operation.");
+                    PostError("不支持的本机操作。");
                     break;
             }
         }
         catch (Exception ex)
         {
-            PostError("Local operation failed:" + ex.Message);
+            PostError("本机操作失败：" + ex.Message);
         }
         finally
         {
             _busy = false;
         }
+    }
+
+    private async Task RunGatewayCheckAsync(JsonElement message)
+    {
+        const string replyType = "lan-health-ping-result";
+        string request = ReadString(message, "request");
+        if (_busy)
+        {
+            Post(new { type = replyType, request, ok = false, message = "请先完成当前 Windows 操作" });
+            return;
+        }
+
+        _busy = true;
+        object reply;
+        try
+        {
+            string localIp = ReadString(message, "localIp");
+            string gateway = ReadString(message, "gateway");
+            var result = await LanNeighbors.PingGatewayAsync(localIp, gateway);
+            reply = new { type = replyType, request, ok = true, result };
+        }
+        catch (Exception ex)
+        {
+            reply = new { type = replyType, request, ok = false, message = ex.Message };
+        }
+        finally { _busy = false; }
+        if (!IsDisposed && !_webView.IsDisposed) Post(reply);
+    }
+
+    private async Task RunLanDeviceToolAsync(string type, JsonElement message)
+    {
+        string request = ReadString(message, "request");
+        string resultType = type + "-result";
+        if (_busy)
+        {
+            Post(new { type = resultType, request, ok = false, message = "请先完成当前 Windows 操作" });
+            return;
+        }
+
+        _busy = true;
+        object reply;
+        try
+        {
+            string localIp = ReadString(message, "localIp");
+            string ip = ReadString(message, "ip");
+            if (type == "lan-wol")
+            {
+                var result = await WakeOnLan.SendAsync(ReadString(message, "mac"), localIp);
+                reply = new { type = resultType, request, ok = true, result };
+            }
+            else if (type == "lan-probe-services")
+            {
+                var ports = await LanDeviceTools.ProbeAsync(ip, localIp);
+                reply = new { type = resultType, request, ok = true, ports };
+            }
+            else
+            {
+                int port = ReadBoundedInt(message, "port", 0, 1, 65535);
+                LanDeviceTools.Open(ip, localIp, port);
+                reply = new { type = resultType, request, ok = true };
+            }
+        }
+        catch (Exception ex)
+        {
+            reply = new { type = resultType, request, ok = false, message = ex.Message };
+        }
+        finally { _busy = false; }
+        if (!IsDisposed && !_webView.IsDisposed) Post(reply);
     }
 
     private void StopRadar()
@@ -468,14 +764,14 @@ public sealed class MainForm : Form
         if (result.ExitCode != 0 || !File.Exists(_backend.ListenersJsonPath))
         {
             Post(new { type = "radar-listeners-result", ok = false,
-                message = "Failed to read the local port." + ErrorDetail(result) });
+                message = "本机端口读取失败。" + ErrorDetail(result) });
             return;
         }
         using var doc = JsonDocument.Parse(BackendRunner.ReadUtf8(_backend.ListenersJsonPath));
         var root = doc.RootElement;
         if (root.ValueKind != JsonValueKind.Object ||
             !root.TryGetProperty("kind", out var kind) || kind.GetString() != "switchlan-local-tcp-listeners")
-            throw new InvalidOperationException("The data format of the local listening port is incorrect.");
+            throw new InvalidOperationException("本机监听端口数据格式错误。");
         Post(new { type = "radar-listeners-result", ok = true, data = root.Clone() });
     }
 
@@ -488,14 +784,14 @@ public sealed class MainForm : Form
         if (result.ExitCode != 0 || !File.Exists(_backend.SecurityJsonPath))
         {
             Post(new { type = "security-scan-result", ok = false,
-                message = "The local security check failed." + ErrorDetail(result) });
+                message = "本机安全检查失败。" + ErrorDetail(result) });
             return;
         }
         using var doc = JsonDocument.Parse(BackendRunner.ReadUtf8(_backend.SecurityJsonPath));
         if (doc.RootElement.ValueKind != JsonValueKind.Object ||
             !doc.RootElement.TryGetProperty("kind", out var kind) ||
             kind.GetString() != "switchlan-security-scan")
-            throw new InvalidOperationException("The security check returns a format exception.");
+            throw new InvalidOperationException("安全检查返回格式异常。");
         Post(new { type = "security-scan-result", ok = true, report = doc.RootElement.Clone() });
     }
 
@@ -504,7 +800,7 @@ public sealed class MainForm : Form
         var result = await _backend.RunDiagnosticsAsync();
         if (result.ExitCode != 0 || !File.Exists(_backend.DiagnosticsJsonPath))
         {
-            PostError("Diagnosis not completed." + ErrorDetail(result));
+            PostError("诊断未完成。" + ErrorDetail(result));
             return;
         }
 
@@ -534,7 +830,7 @@ public sealed class MainForm : Form
         }
         catch (Exception ex)
         {
-            _lastSnapshotFailure = "Unable to remove old snapshot:" + ex.Message;
+            _lastSnapshotFailure = "无法移除旧快照：" + ex.Message;
             DesktopLog.Write(_lastSnapshotFailure);
             return null;
         }
@@ -542,7 +838,7 @@ public sealed class MainForm : Form
         var result = await _backend.ExportSnapshotAsync();
         if (result.ExitCode != 0 || !File.Exists(_backend.SnapshotPath))
         {
-            _lastSnapshotFailure = "Windows snapshot script execution failed." + ErrorDetail(result);
+            _lastSnapshotFailure = "Windows 快照脚本执行失败。" + ErrorDetail(result);
             DesktopLog.Write(_lastSnapshotFailure);
             return null;
         }
@@ -550,12 +846,12 @@ public sealed class MainForm : Form
         {
             using var document = JsonDocument.Parse(BackendRunner.ReadUtf8(_backend.SnapshotPath));
             if (document.RootElement.ValueKind != JsonValueKind.Object)
-                throw new InvalidDataException("Snapshot root node is not a JSON object.");
+                throw new InvalidDataException("快照根节点不是 JSON 对象。");
             return document.RootElement.Clone();
         }
         catch (Exception ex) when (ex is JsonException or IOException or InvalidDataException)
         {
-            _lastSnapshotFailure = "Windows snapshot file is not readable:" + ex.Message;
+            _lastSnapshotFailure = "Windows 快照文件不可读取：" + ex.Message;
             DesktopLog.Write(_lastSnapshotFailure);
             return null;
         }
@@ -566,7 +862,7 @@ public sealed class MainForm : Form
         var snapshot = await TryExportSnapshotAsync();
         if (snapshot is null)
         {
-            PostError("Snapshot export not completed:" + _lastSnapshotFailure + " Please run local diagnostics.");
+            PostError("快照导出未完成：" + _lastSnapshotFailure + " 请运行本机诊断。");
             return;
         }
 
@@ -585,14 +881,14 @@ public sealed class MainForm : Form
         try { if (File.Exists(_backend.ConnectionsJsonPath)) File.Delete(_backend.ConnectionsJsonPath); }
         catch (Exception ex)
         {
-            Post(new { type = "connections-result", ok = false, message = "Unable to delete expired session list:" + ex.Message });
+            Post(new { type = "connections-result", ok = false, message = "无法删除过期会话清单：" + ex.Message });
             return;
         }
         var result = await _backend.ExportConnectionsAsync();
         if (result.ExitCode != 0 || !File.Exists(_backend.ConnectionsJsonPath))
         {
             Post(new { type = "connections-result", ok = false,
-                message = "Windows SMB session read failed." + ErrorDetail(result) });
+                message = "Windows SMB 会话读取失败。" + ErrorDetail(result) });
             return;
         }
         try
@@ -602,13 +898,13 @@ public sealed class MainForm : Form
             if (root.ValueKind != JsonValueKind.Object ||
                 !root.TryGetProperty("kind", out var kind) ||
                 kind.GetString() != "switchlan-local-smb-connections")
-                throw new InvalidDataException("Session list format is not as expected.");
+                throw new InvalidDataException("会话清单格式不符合预期。");
             Post(new { type = "connections-result", ok = true, data = root.Clone() });
         }
         catch (Exception ex) when (ex is JsonException or IOException or InvalidDataException)
         {
             Post(new { type = "connections-result", ok = false,
-                message = "Session list cannot be parsed:" + ex.Message });
+                message = "会话清单无法解析：" + ex.Message });
         }
         finally
         {
@@ -624,7 +920,7 @@ public sealed class MainForm : Form
         if (snapshot is null)
         {
             DesktopLog.Write("Windows snapshot refresh failed: " + _lastSnapshotFailure);
-            PostError("Unable to read native snapshot:" + _lastSnapshotFailure);
+            PostError("无法读取本机快照：" + _lastSnapshotFailure);
             return;
         }
 
@@ -643,7 +939,7 @@ public sealed class MainForm : Form
             type = "admin-result",
             ok = true,
             operation = "admin-refresh",
-            message = "The machine status has been refreshed.",
+            message = "本机状态已刷新。",
             snapshot,
             managed
         });
@@ -672,7 +968,7 @@ public sealed class MainForm : Form
                 if (!message.TryGetProperty("enabled", out var enabledElement) ||
                     (enabledElement.ValueKind != JsonValueKind.True && enabledElement.ValueKind != JsonValueKind.False))
                 {
-                    throw new InvalidOperationException("The enabled parameter format is incorrect.");
+                    throw new InvalidOperationException("enabled 参数格式错误。");
                 }
                 request["enabled"] = enabledElement.GetBoolean();
                 break;
@@ -691,7 +987,7 @@ public sealed class MainForm : Form
                     ? "Read"
                     : right.Equals("change", StringComparison.OrdinalIgnoreCase)
                         ? "Change"
-                        : throw new InvalidOperationException("Sharing permissions can only be read or change.");
+                        : throw new InvalidOperationException("共享权限只能是 read 或 change。");
                 break;
             case "admin-update-existing-user":
                 request["action"] = "update-existing-user";
@@ -706,7 +1002,7 @@ public sealed class MainForm : Form
                 request["sid"] = RequireString(message, "sid");
                 if (!message.TryGetProperty("enabled", out var existingEnabled) ||
                     (existingEnabled.ValueKind != JsonValueKind.True && existingEnabled.ValueKind != JsonValueKind.False))
-                    throw new InvalidOperationException("The enabled parameter format is incorrect.");
+                    throw new InvalidOperationException("enabled 参数格式错误。");
                 request["enabled"] = existingEnabled.GetBoolean();
                 break;
             case "admin-set-existing-user-password":
@@ -735,11 +1031,11 @@ public sealed class MainForm : Form
                 request["expectedPath"] = RequireString(message, "expectedPath");
                 var oldRight = RequireString(message, "expectedRight");
                 if (oldRight is not ("None" or "Read" or "Change" or "Full"))
-                    throw new InvalidOperationException("Original authorization must be None / Read / Change / Full.");
+                    throw new InvalidOperationException("原始授权必须是 None / Read / Change / Full。");
                 request["expectedRight"] = oldRight;
                 var newRight = RequireString(message, "right");
                 if (newRight is not ("Read" or "Change" or "Remove"))
-                    throw new InvalidOperationException("Sharing authorization can only be Read/Change/Remove.");
+                    throw new InvalidOperationException("共享授权只能是 Read / Change / Remove。");
                 request["right"] = newRight;
                 break;
             case "admin-delete-existing-user":
@@ -748,7 +1044,7 @@ public sealed class MainForm : Form
                 request["sid"] = RequireString(message, "sid");
                 if (!message.TryGetProperty("preserveNtfs", out var preserveNtfs) ||
                     preserveNtfs.ValueKind != JsonValueKind.True)
-                    throw new InvalidOperationException("You must first confirm that deletion will not clean up NTFS permissions.");
+                    throw new InvalidOperationException("必须先确认删除不会清理 NTFS 权限。");
                 request["preserveNtfs"] = true;
                 break;
             case "admin-unshare-existing":
@@ -761,7 +1057,7 @@ public sealed class MainForm : Form
                 request["name"] = RequireString(message, "name");
                 break;
             default:
-                throw new InvalidOperationException("Unsupported management operation.");
+                throw new InvalidOperationException("不支持的管理操作。");
         }
 
         var result = await _backend.RunAdminRequestAsync(request);
@@ -793,7 +1089,7 @@ public sealed class MainForm : Form
             "admin-delete-user" or "admin-delete-share")
         {
             var key = type.Contains("user", StringComparison.Ordinal) ? "users" : "shares";
-            var readFailure = key == "users" ? "Unable to read by local user" : "SMB share cannot be read";
+            var readFailure = key == "users" ? "本地用户 无法读取" : "SMB 共享 无法读取";
             if (snapshot is JsonElement snap &&
                 snap.TryGetProperty(key, out var objects) && objects.ValueKind == JsonValueKind.Array &&
                 (!snap.TryGetProperty("warnings", out var warnings) ||
@@ -826,7 +1122,7 @@ public sealed class MainForm : Form
     {
         using var dialog = new FolderBrowserDialog
         {
-            Description = "Select folders to share",
+            Description = "选择要共享的文件夹",
             UseDescriptionForTitle = true,
             ShowNewFolderButton = true
         };
@@ -843,14 +1139,14 @@ public sealed class MainForm : Form
             var path = RequireString(message, "path");
             if (!Directory.Exists(path))
             {
-                PostError("Folder does not exist:" + path);
+                PostError("文件夹不存在：" + path);
                 return;
             }
             Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
         }
         catch (Exception ex)
         {
-            PostError("Unable to open folder:" + ex.Message);
+            PostError("无法打开文件夹：" + ex.Message);
         }
     }
 
@@ -859,13 +1155,13 @@ public sealed class MainForm : Form
         if (!message.TryGetProperty(propertyName, out var element) ||
             element.ValueKind != JsonValueKind.String)
         {
-            throw new InvalidOperationException("Missing field:" + propertyName);
+            throw new InvalidOperationException("缺少字段：" + propertyName);
         }
 
         var value = element.GetString();
         if (string.IsNullOrWhiteSpace(value))
         {
-            throw new InvalidOperationException("Field cannot be empty:" + propertyName);
+            throw new InvalidOperationException("字段不能为空：" + propertyName);
         }
         return value.Trim();
     }
@@ -874,10 +1170,10 @@ public sealed class MainForm : Form
     {
         if (!message.TryGetProperty(propertyName, out var element) ||
             element.ValueKind != JsonValueKind.String)
-            throw new InvalidOperationException("The password field is malformed.");
+            throw new InvalidOperationException("密码字段格式错误。");
         var value = element.GetString() ?? "";
         if (value.Length is < 1 or > 128 || value.Any(char.IsControl))
-            throw new InvalidOperationException("Please enter a password of 1–128 characters without control characters. Acceptance is determined by Windows Password Policy.");
+            throw new InvalidOperationException("请输入 1–128 位、无控制字符的密码。是否被接受由 Windows 密码策略决定。");
         // Never silently trim a password; Windows enforces local or domain password policy.
         return value;
     }
@@ -891,15 +1187,152 @@ public sealed class MainForm : Form
     private static string GetStringOrEmpty(JsonElement message, string propertyName)
     {
         if (!message.TryGetProperty(propertyName, out var element) || element.ValueKind != JsonValueKind.String)
-            throw new InvalidOperationException("Missing field:" + propertyName);
+            throw new InvalidOperationException("缺少字段：" + propertyName);
         return element.GetString() ?? string.Empty;
+    }
+
+    private async Task RunPortableExportAsync()
+    {
+        if (_exportingPortable)
+        {
+            Post(new { type = "portable-export-result", ok = false, message = "正在导出便携压缩包，请稍候。" });
+            return;
+        }
+
+        string destination;
+        using (var dialog = new SaveFileDialog
+        {
+            Title = "导出 SwitchLAN Studio 极简便携压缩包",
+            Filter = "ZIP 压缩包 (*.zip)|*.zip",
+            DefaultExt = "zip",
+            AddExtension = true,
+            OverwritePrompt = true,
+            FileName = "SwitchLAN-Studio-1.9.2-Portable.zip",
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)
+        })
+        {
+            if (dialog.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(dialog.FileName))
+            {
+                Post(new { type = "portable-export-result", ok = false, cancelled = true });
+                return;
+            }
+            destination = dialog.FileName;
+        }
+
+        _exportingPortable = true;
+        _exportCancellation?.Dispose();
+        _exportCancellation = new CancellationTokenSource();
+        var token = _exportCancellation.Token;
+
+        Post(new { type = "portable-export-progress", percent = 2, stage = "准备导出极简便携压缩包…", detail = "初始化打包环境" });
+        try
+        {
+            var result = await Task.Run(() => PortableExporter.ExportAsync(
+                _backend,
+                destination,
+                progress => PostSafe(new
+                {
+                    type = "portable-export-progress",
+                    percent = progress.Percent,
+                    stage = progress.Stage,
+                    detail = progress.Detail
+                }),
+                token), token);
+
+            _lastExportedZipPath = result.OutputPath;
+            if (!IsDisposed && !_webView.IsDisposed)
+            {
+                Post(new
+                {
+                    type = "portable-export-result",
+                    ok = true,
+                    fileName = Path.GetFileName(result.OutputPath),
+                    path = result.OutputPath,
+                    sizeBytes = result.ZipBytes,
+                    fileCount = result.FileCount,
+                    standalone = result.Standalone,
+                    sha256 = result.Sha256
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            DesktopLog.Write("Portable export failed: " + ex);
+            if (!IsDisposed && !_webView.IsDisposed)
+            {
+                Post(new { type = "portable-export-result", ok = false, message = Trim(ex.Message) });
+            }
+        }
+        finally
+        {
+            _exportingPortable = false;
+        }
+    }
+
+    private static List<string> ReadStringList(JsonElement message, string propertyName)
+    {
+        var list = new List<string>();
+        if (message.TryGetProperty(propertyName, out var arr) && arr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in arr.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.String)
+                {
+                    var s = item.GetString();
+                    if (!string.IsNullOrWhiteSpace(s)) list.Add(s.Trim());
+                }
+            }
+        }
+        return list;
+    }
+
+    private static string SanitizeFileName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "";
+        var invalid = Path.GetInvalidFileNameChars();
+        return new string(name.Where(c => !invalid.Contains(c)).ToArray()).Trim();
+    }
+
+    private void PostSafe(object payload)
+    {
+        if (IsDisposed || _webView.IsDisposed) return;
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(() => { if (!IsDisposed && !_webView.IsDisposed) Post(payload); }); } catch { }
+        }
+        else
+        {
+            Post(payload);
+        }
+    }
+
+    private void OpenExportedZip()
+    {
+        if (string.IsNullOrWhiteSpace(_lastExportedZipPath) || !File.Exists(_lastExportedZipPath))
+        {
+            PostError("找不到刚才导出的压缩包，请重新导出。");
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe")
+            {
+                UseShellExecute = true,
+                Arguments = "/select,\"" + _lastExportedZipPath.Replace("\"", "") + "\""
+            });
+        }
+        catch (Exception ex)
+        {
+            PostError("无法打开文件所在目录：" + ex.Message);
+        }
     }
 
     private void OpenDiagnostics()
     {
         if (!File.Exists(_backend.DiagnosticsMarkdownPath))
         {
-            PostError("There is no diagnostic report yet, please click \"Local Diagnosis\" first.");
+            PostError("还没有诊断报告，请先点击“本机诊断”。");
             return;
         }
 
@@ -912,7 +1345,7 @@ public sealed class MainForm : Form
         }
         catch (Exception ex)
         {
-            PostError("Unable to open diagnostic report:" + ex.Message);
+            PostError("无法打开诊断报告：" + ex.Message);
         }
     }
 
@@ -925,7 +1358,7 @@ public sealed class MainForm : Form
     {
         if (!obj.TryGetProperty(key, out var value)) return fallback;
         if (!value.TryGetInt32(out var number) || number < min || number > max)
-            throw new InvalidOperationException("The scan range is illegal.");
+            throw new InvalidOperationException("扫描范围不合法。");
         return number;
     }
 
@@ -952,8 +1385,8 @@ public sealed class MainForm : Form
             : result.StandardError;
         detail = detail.Trim();
         return string.IsNullOrWhiteSpace(detail)
-            ? "Exit code " + result.ExitCode + "。"
-            : "Exit code " + result.ExitCode + "：" + Trim(detail);
+            ? "退出码 " + result.ExitCode + "。"
+            : "退出码 " + result.ExitCode + "：" + Trim(detail);
     }
 
     private static string Trim(string value)

@@ -9,9 +9,9 @@ for cmd in ('Get-SmbSession','Get-SmbOpenFile','-ErrorAction Stop'):
     assert cmd in s
 for dangerous in ('Close-SmbSession','Close-SmbOpenFile','Remove-SmbShare','Grant-SmbShareAccess','Set-SmbShare','Remove-LocalUser'):
     assert dangerous not in s
-csharp=(r/'desktop/SwitchLAN.Desktop/MainForm.cs').read_text('utf-8')
-runner=(r/'desktop/SwitchLAN.Desktop/BackendRunner.cs').read_text('utf-8')
-frontend=(r/'js/app.js').read_text('utf-8')
+csharp=(r/'desktop/SwitchLAN.Desktop/MainForm.cs').read_text()
+runner=(r/'desktop/SwitchLAN.Desktop/BackendRunner.cs').read_text()
+frontend=(r/'js/app.js').read_text()
 assert 'case "connections-refresh":' in csharp
 assert 'ExportConnectionsAsync()' in csharp
 assert 'Export-SwitchLANConnections.ps1' in runner

@@ -1,4 +1,3 @@
-import os
 """Game UI / bridge integration test: ALL network replies are MOCK; not Windows verification."""
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -11,7 +10,7 @@ SNAP={
  'interfaces':[{'name':'Ethernet','status':'Up','isVirtual':False,'speed':'1 Gbps','ipv4':[{'ip':'192.168.10.21','prefix':24}]}],
  'sessions':[],'firewallProfiles':[],'warnings':[]}
 with sync_playwright() as p:
- b=p.chromium.launch(executable_path=os.environ.get('SWITCHLAN_CHROMIUM') or shutil.which('chromium'),headless=True,args=['--no-sandbox'])
+ b=p.chromium.launch(executable_path=shutil.which('chromium'),headless=True,args=['--no-sandbox'])
  page=b.new_page(viewport={'width':1380,'height':920},device_scale_factor=1)
  errors=[]
  page.on('pageerror',lambda e:errors.append(str(e)))
@@ -26,20 +25,20 @@ with sync_playwright() as p:
  page.locator('[data-page="games"]').click()
  assert page.locator('.game-feature').count()==3
  assert page.locator('.game-server-card').count()==0
- assert 'No live Windows connection is available' in page.locator('main').inner_text()
+ assert '没有可用的 Windows 实机连接' in page.locator('main').inner_text()
  page.evaluate('(m)=>window.__bridge({data:m})',{'type':'admin-result','ok':True,'operation':'admin-refresh','snapshot':SNAP,'managed':{'users':[],'shares':[]}})
  page.locator('[data-page="games"]').click()
  page.locator('[data-action="game-scan"]').click()
  msg=page.evaluate('window.__msgs.at(-1)')
  assert msg['type']=='game-scan' and msg['localIp']=='192.168.10.21' and msg['mode']=='minecraft'
  page.evaluate('(m)=>window.__bridge({data:m})',{'type':'game-result','ok':True,'mode':'scan','result':{'localIp':'192.168.10.21','subnet':'192.168.10.0/24','scannedHosts':254,'scannedAt':'MOCK','warnings':[],'games':[
- {'ip':'192.168.10.20','port':25565,'game':'Minecraft','edition':'Java','verification':'verified','discovery':'Java State Protocol','title':'Friend’s survival world','version':'1.21.x','online':2,'maxPlayers':8},
- {'ip':'192.168.10.23','port':25565,'game':'Minecraft','edition':'Java','verification':'tcp-only','discovery':'TCP probe','title':None,'version':None,'online':None,'maxPlayers':None},
- {'ip':'192.168.10.25','port':7777,'game':'Terraria','edition':'TCP','verification':'tcp-only','discovery':'TCP probe','title':None,'version':None,'online':None,'maxPlayers':None}
+ {'ip':'192.168.10.20','port':25565,'game':'Minecraft','edition':'Java','verification':'verified','discovery':'Java 状态协议','title':'好友的生存世界','version':'1.21.x','online':2,'maxPlayers':8},
+ {'ip':'192.168.10.23','port':25565,'game':'Minecraft','edition':'Java','verification':'tcp-only','discovery':'TCP 探测','title':None,'version':None,'online':None,'maxPlayers':None},
+ {'ip':'192.168.10.25','port':7777,'game':'Terraria','edition':'TCP','verification':'tcp-only','discovery':'TCP 探测','title':None,'version':None,'online':None,'maxPlayers':None}
  ]}})
  assert page.locator('.game-server-card').count()==2
- assert 'Game protocol verified' in page.locator('main').inner_text()
- assert 'TCP connection only' in page.locator('main').inner_text()
+ assert '游戏协议已验证' in page.locator('main').inner_text()
+ assert '仅 TCP 可连接' in page.locator('main').inner_text()
  assert page.locator('[data-address="192.168.10.20:25565"]').count()==1
  page.screenshot(path=str(ROOT/'docs/preview-core141-games-MOCK.png'),full_page=True)
  page.locator('[data-action="game-tab-other"]').click()
@@ -52,8 +51,8 @@ with sync_playwright() as p:
  page.locator('#gameTargetPort').fill('25565');page.locator('#gameTargetPort').blur()
  page.locator('[data-action="game-check"]').click()
  assert page.evaluate('window.__msgs.at(-1).type')=='game-check'
- page.evaluate('(m)=>window.__bridge({data:m})',{'type':'game-result','ok':True,'mode':'check','result':{'reachable':False,'endpoint':None,'note':'No response received'}})
- assert 'No response received' in page.locator('main').inner_text()
+ page.evaluate('(m)=>window.__bridge({data:m})',{'type':'game-result','ok':True,'mode':'check','result':{'reachable':False,'endpoint':None,'note':'未收到回复'}})
+ assert '未收到回复' in page.locator('main').inner_text()
  page.set_viewport_size({'width':420,'height':860})
  page.locator('[data-action="game-tab-minecraft"]').click()
  assert page.evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth+2'), 'horizontal overflow'

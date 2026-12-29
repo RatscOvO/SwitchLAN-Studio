@@ -2,7 +2,7 @@
   'use strict';
   const ROLES=['none','read','change','full'];
   const roleRank = {none:0,read:1,change:2,full:3};
-  const roleText = {none:"No permission entry",read:"Read-only",change:"Modify",full:"Full control"};
+  const roleText = {none:'无授权',read:'只读',change:'修改',full:'完全控制'};
   function validIPv4(ip) {
     if (typeof ip!=='string'||!/^(?:\d{1,3}\.){3}\d{1,3}$/.test(ip)) return false;
     return ip.split('.').every((x)=> Number(x)>=0&&Number(x)<=255&&(x==='0'||!x.startsWith('0')));
@@ -22,10 +22,10 @@
     return true;
   }
   function permissionSummary(smb,ntfs){
-    if(!ROLES.includes(smb)||!ROLES.includes(ntfs)) return "Unverified";
-    if(smb==='none'||ntfs==='none') return "No permission entry (direct entries shown here only)";
+    if(!ROLES.includes(smb)||!ROLES.includes(ntfs)) return '待核实';
+    if(smb==='none'||ntfs==='none') return '无授权（仅限当前直接授权视图）';
     const rank=Math.min(roleRank[smb],roleRank[ntfs]);
-    return roleText[ROLES[rank]]+" (theoretical intersection; verify groups and inheritance)";
+    return roleText[ROLES[rank]]+'（理论交集，需核实组与继承）';
   }
   window.SL_POLICY={validIPv4,validPeer,validAccount,validShare,safePath,permissionSummary,roleText,ROLES};
 })();

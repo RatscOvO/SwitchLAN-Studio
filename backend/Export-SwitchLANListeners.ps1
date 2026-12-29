@@ -36,7 +36,7 @@ try {
     })
     $readable = $true
 } catch {
-    $warnings += 'Unable to read the local TCP listening list, it may be that the system command is unavailable or the current identity has insufficient permissions.'
+    $warnings += '无法读取本机 TCP 监听列表，可能是系统命令不可用或当前身份权限不足。'
 }
 $payload = @{
     kind = 'switchlan-local-tcp-listeners'
@@ -49,6 +49,6 @@ $payload = @{
 }
 $full = [System.IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath))
 $parent = Split-Path -Parent $full
-if (-not (Test-Path -LiteralPath $parent -PathType Container)) { throw 'The output directory does not exist.' }
+if (-not (Test-Path -LiteralPath $parent -PathType Container)) { throw '输出目录不存在。' }
 $json = ConvertTo-Json -InputObject $payload -Depth 7
 [System.IO.File]::WriteAllText($full, $json, (New-Object System.Text.UTF8Encoding($true)))

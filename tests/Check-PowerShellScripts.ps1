@@ -9,17 +9,17 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
-$sourceDirs = @('backend', 'backend\Stage2', 'tools', 'tests')
-$scriptFiles = @($sourceDirs | ForEach-Object {
-    Get-ChildItem -LiteralPath (Join-Path $root $_) -File -Filter '*.ps1'
+$excludedPath = '\\(bin|obj|publish|node_modules|\.git|\.vs)\\'
+$scriptFiles = @(Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object {
+    $_.Extension -in @('.ps1','.psm1','.psd1') -and $_.FullName -notmatch $excludedPath
 })
-if ($scriptFiles.Count -eq 0) { throw 'PowerShell source file not found.' }
+if ($scriptFiles.Count -eq 0) { throw '找不到 PowerShell 源文件。' }
 $failed = $false
 foreach ($file in $scriptFiles) {
     $bytes = [System.IO.File]::ReadAllBytes($file.FullName)
     $hasBom = ($bytes.Length -ge 3 -and $bytes[0] -eq 239 -and $bytes[1] -eq 187 -and $bytes[2] -eq 191)
     if (-not $hasBom) {
-        Write-Host ('[Error] Missing UTF-8 BOM:' + $file.Name) -ForegroundColor Red
+        Write-Host ('[错误] 缺少 UTF-8 BOM：' + $file.Name) -ForegroundColor Red
         $failed = $true
     }
     try {
@@ -27,7 +27,7 @@ foreach ($file in $scriptFiles) {
         $offset = if ($hasBom) { 3 } else { 0 }
         [void]$decoder.GetString($bytes, $offset, ($bytes.Length - $offset))
     } catch {
-        Write-Host ('[Error] Invalid UTF-8 byte:' + $file.Name) -ForegroundColor Red
+        Write-Host ('[错误] UTF-8 字节无效：' + $file.Name) -ForegroundColor Red
         $failed = $true
     }
     $crlf = 0
@@ -38,7 +38,7 @@ foreach ($file in $scriptFiles) {
         }
     }
     if ($bareLf -gt 0 -or $crlf -eq 0) {
-        Write-Host ('[ERROR] CRLF line endings required (CRLF= detected' + $crlf + ', naked LF=' + $bareLf + '）：' + $file.Name) -ForegroundColor Red
+        Write-Host ('[错误] 需要 CRLF 行尾（检测到 CRLF=' + $crlf + '，裸 LF=' + $bareLf + '）：' + $file.Name) -ForegroundColor Red
         $failed = $true
     }
     $tokens = $null
@@ -46,13 +46,13 @@ foreach ($file in $scriptFiles) {
     [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$parseErrors)
     if (@($parseErrors).Count -gt 0) {
         $failed = $true
-        Write-Host ('[Error] PowerShell syntax error:' + $file.Name) -ForegroundColor Red
+        Write-Host ('[错误] PowerShell 语法错误：' + $file.Name) -ForegroundColor Red
         foreach ($parseError in $parseErrors) {
-            Write-Host ('  ' + $parseError.Extent.StartLineNumber + ' Line:' + $parseError.Message) -ForegroundColor Red
+            Write-Host ('  ' + $parseError.Extent.StartLineNumber + ' 行：' + $parseError.Message) -ForegroundColor Red
         }
     } elseif ($hasBom) {
-        Write-Host ('[Passed] UTF-8 BOM + syntax parsing:' + $file.Name) -ForegroundColor Green
+        Write-Host ('[通过] UTF-8 BOM + 语法解析：' + $file.Name) -ForegroundColor Green
     }
 }
-if ($failed) { throw 'PowerShell static check failed. Please send the output to the developer.' }
-Write-Host 'Check completed: script encoding and parsing passed. NOTE: This does not equate to running the feature on a real Windows system.' -ForegroundColor Green
+if ($failed) { throw 'PowerShell 静态检查未通过。请将输出发给开发者。' }
+Write-Host '检查完成：脚本编码和解析均通过。注意：这不等于在真实 Windows 系统上运行功能通过。' -ForegroundColor Green

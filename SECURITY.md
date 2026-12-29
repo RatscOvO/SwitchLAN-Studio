@@ -1,33 +1,42 @@
-# Security boundaries
+# SwitchLAN Studio Core 1.9.2+ · 安全边界与设计说明
 
-This document describes the intended safeguards, not a guarantee that every Windows configuration has been validated.
+> 此文档描述现行源码的安全边界、权限控制与隐私约定。所有管理写操作仅通过固定白名单与 Windows UAC 提权执行。
 
-## Local management
+## 1. 主体与提权边界
 
-The WebView2 interface communicates through fixed message types and cannot choose arbitrary PowerShell script paths. Write operations use a one-shot UAC helper. The helper rechecks the target account SID, object identity and current state before making changes.
+- Windows 对象由本机只读快照获取，不局限于本软件创建的账户或共享。
+- 仅在桌面程序中调用固定操作白名单，写操作经一次性 PowerShell 5.1 管理 helper（`backend/Stage2/Invoke-SwitchLANManage.ps1`）与 UAC；请求使用临时 JSON，不支持前端指定任意脚本。
+- 后台对账户名称与 SID 重新检查；内置 RID、管理员组成员、管理进程当前账户不可通过“已有普通账户”操作修改/删除。遇到异常状态拒绝写入。
+- 创建账户允许用户选择新密码或随机密码，仍尊重 Windows 本地密码策略。不能读取原密码，密码不写入管理清单、配置备份或日志。临时请求/响应含敏感信息，勿在程序执行中复制或共享该目录。
 
-Built-in accounts, members of the local Administrators group and the account running the management process are protected. The application cannot reveal an existing account password. Password resets replace the old password and can affect saved SMB credentials.
+## 2. 用户、共享、NTFS 与只读观测
 
-Deleting a standard account keeps files, the user profile folder and NTFS ACLs. Old SID entries can remain. Account deletion is not permission cleanup. Accounts referenced by managed shares or direct SMB permissions must be handled before deletion.
+- 普通已有账户可按 SID 受控修改、启停、重置密码和删除，但删除前拒绝仍有直接 SMB 共享 ACE 或托管共享引用的账户。
+- **删除已有普通账户不自动修改 NTFS ACL 或用户文件**。必须明确确认 `preserveNtfs=true`；孤立 SID 留存需另行审核。
+- 创建共享必须选择安全的现有本机目录与受保护的普通账户，并为目标账户设置 SMB Read/Change 及对应 NTFS 直接允许规则；拒绝根盘、系统路径、Junction/Symlink 等危险目录。
+- 权限分析仅显示已有 SMB/NTFS ACL 与组成员线索，不自称已计算完整有效权限。
+- 「SMB 连接」以 Windows `Get-SmbSession` / `Get-SmbOpenFile` 为只读数据源，权限不足时显示未知，不自动提权。
 
-## SMB and NTFS
+## 3. 局域网发现、游戏探测与快捷服务打开
 
-New shares require an existing local folder and a protected standard account. Disk roots, sensitive system paths and paths containing junctions or symbolic links are rejected. New managed shares add the required NTFS allow entries for the chosen account.
+- 只允许对所选私有 IPv4 `/24` 网段进行有界发现（Ping / TCP 445 / mDNS UDP 5353 / SSDP UDP 1900 / 游戏协议）；绝不扫描公网 IP 段，不爆破、不尝试密码、不修改防火墙。
+- 远程目录列举返回 `readable`、`denied`、`unknown` 三态；异常或超时不表示权限拒绝。
+- 设备快捷服务打开（HTTP/HTTPS/RDP/SSH 22）严格校验目标 IP 属于当前网卡同一私有 `/24` 子网，使用 `ProcessStartInfo.ArgumentList` 传参杜绝命令注入。
 
-Editing share permissions changes only the selected account’s direct SMB entry. It does not replace Everyone, group, Deny or NTFS entries. The permission analysis view does not calculate final effective access.
+## 4. 局域网分布式协作文件池与手机扫码门户
 
-Stopping an existing Windows share keeps NTFS permissions unchanged. Stopping a SwitchLAN-managed share attempts to remove NTFS permissions originally added by SwitchLAN; cleanup can fail and require manual review. Neither action deletes the local folder or files. Disconnecting a share can interrupt active transfers.
+- 文件池仅在选定私有 IPv4 网段内绑定监听，拒绝来自跨网段或公网源 IP 的一切请求。
+- **可选房间暗号隔离**：若用户输入房间暗号，客户端仅在网络上交换其 SHA-256 派生的 16 位指纹（`RoomKey` / `X-SwitchLAN-Room`），绝不明文广播原始暗号；指纹不匹配的节点将被 UDP 发现与 HTTP 同步直接拒绝（403）。
+- **手机扫码直连门户（`/m`）**：由 128 位（16 字节 / 32 位十六进制）加密随机令牌保护，支持随时点击「刷新令牌」立即作废旧二维码链接；手机上传采用流式写盘并限制单文件上限 512 MB。
+- **阅后即焚生命周期**：分片均执行逐块与整文件 SHA-256 校验；最后一位成员退出文件池时，临时缓存目录自动彻底清空删除。
 
-## Network tools
+## 5. 网络工具箱与网卡 DNS 提权控制
 
-Use discovery only on networks you own or are authorized to scan. Automatic discovery is bounded to the selected private IPv4 /24 subnet. Manual probes support routable private IPv4 targets. The application does not guess passwords, open the firewall automatically or expose port 445 to the internet.
+- 一键五层诊断、IP 定位、RFC 1035 UDP/53 并发测速、主机探测、路由追踪和 `ipconfig /flushdns` 均以普通用户权限只读运行。
+- 修改网卡 DNS（`set-interface-dns` / `reset-interface-dns`）必须经前端二次确认弹窗与 Windows UAC 白名单；后端严格校验目标活动网卡与标准单播 IPv4（拒绝 `0.x`、`127.x`、`>=224.x`），写入后自动刷新缓存并回读核验。
 
-A TCP connection, an enumerated share name and successful folder listing are separate observations. A timeout is not proof that a device is offline or that access was denied. Folder listing does not verify file-content reads, writes or deletion.
+## 6. 便携压缩包、配置备份与验收规范
 
-## Reports and vulnerability reporting
-
-Reports, logs and screenshots can expose hostnames, account names, SIDs, IP addresses and paths. Redact them before sharing. Temporary elevated requests and results may contain credentials while an operation is running.
-
-For a security issue, use GitHub private vulnerability reporting if the repository offers it. Otherwise contact the maintainer privately through a channel listed on their profile. Do not post credentials, live machine reports or exploit details in a public issue.
-
-Use dedicated test accounts and empty test folders for integration testing. Do not run the opt-in elevated integration script on a production machine.
+- 极简便携压缩包仅包含独立可执行程序、必要原生 DLL、纯净网页/音频资源与 6 个核心 PowerShell 脚本，剔除源码、文档、测试与个人数据，并自动计算输出 ZIP 的 **SHA-256 校验摘要**。
+- 设置页「导出个性化配置 JSON」仅导出设备备注、已知名单、雷达目标和界面偏好，**绝不包含系统密码、凭据或 SMB 快照**。
+- Windows 11 PowerShell 5.1 脚本必须保持 **UTF-8 BOM + CRLF**。分享日志前请脱敏本机账号、主机名、地址与路径。
